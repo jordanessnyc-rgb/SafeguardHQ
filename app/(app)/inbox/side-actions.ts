@@ -14,7 +14,7 @@ export async function addMessageNoteAction(activityId: string, _prev: ActionStat
   const user = await requireStaff();
   const res = await safeAction(async () => {
     const body = z.string().trim().min(1, "Write a note first.").max(10000).parse(String(form.get("body") ?? ""));
-    await user.db((tx) => addMessageNote(tx, z.uuid().parse(activityId), body));
+    await user.db((tx) => addMessageNote(tx, z.uuid().parse(activityId), body, user.id));
     return { ok: true, message: "Note added." };
   });
   revalidatePath("/inbox");

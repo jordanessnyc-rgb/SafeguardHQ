@@ -25,9 +25,10 @@ import type { EmailMeta, MailAddress } from "@/lib/mail/meta";
 import { formatPhone } from "@/lib/phone";
 import { inboxReviewWhere, OUTBOX_WAITING, suggestJob } from "@/lib/queues";
 import { cn } from "@/lib/utils";
-import { isStarred, isUnread, setRead, SHOW, showWhere, type Show } from "@/lib/inbox/flags";
+import { isStarred, isUnread, markMentionsSeen, setRead, SHOW, showWhere, unseenMention, type Show } from "@/lib/inbox/flags";
+import { TagButtons } from "@/components/inbox/tag-buttons";
 import { markAllReadAction, markUnreadAction, toggleStarAction } from "./flag-actions";
-import { loadMessageSide } from "@/lib/inbox/side";
+import { loadMessageSide, tagName } from "@/lib/inbox/side";
 import { addMessageNoteAction, addMessageTaskAction, toggleTaskDoneAction } from "./side-actions";
 import { reviewActivity } from "../comms/actions";
 
@@ -111,8 +112,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     outbox: undefined,
   };
   const where = and(boxWhere[box], search, showWhere(show, user.id));
-  const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail, unreadCount } = await user.db(async (tx) => ({
+  const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail, unreadCount, mentionCount } = await user.db(async (tx) => ({
     unreadCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, isUnread(user.id))))[0].n,
+    mentionCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, unseenMention(user.id))))[0].n,
     items: await tx
       .select({
         id: s.activities.id,
@@ -129,6 +131,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         direction: s.activities.direction,
         unread: isUnread(user.id),
         starred: isStarred(user.id),
+        tagged: unseenMention(user.id),
         contact: { id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName },
       })
       .from(s.activities)
@@ -181,16 +184,17 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const showHref = (v: Show) => `/inbox?${new URLSearchParams({ ...(box === "review" ? {} : { box }), ...(v === "all" ? {} : { show: v }), ...(q ? { q } : {}) })}`.replace(/\?$/, "");
   const showTabs = (
     <nav aria-label="Show" className="flex gap-1 border-b border-border/70 px-2.5 py-2">
-      {([["all", "All"], ["unread", "Unread"], ["read", "Read"], ["starred", "Starred"]] as const).map(([v, label]) => (
+      {([["all", "All"], ["unread", "Unread"], ["read", "Read"], ["starred", "Starred"], ["mentions", "@ Mentions"]] as const).map(([v, label]) => (
         <Link key={v} href={showHref(v)} aria-current={show === v ? "page" : undefined} className={cn("chip h-7 gap-1 px-2.5 text-xs", show === v && "chip-on")}>
           {v === "starred" && <Star className="size-3" />}
           {label}
           {v === "unread" && unreadCount > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{unreadCount > 999 ? "999+" : unreadCount}</span>}
+          {v === "mentions" && mentionCount > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-semibold text-white tabular-nums">{mentionCount}</span>}
         </Link>
       ))}
     </nav>
   );
-  const SHOW_EMPTY: Record<Show, string> = { all: BOX_TEXT[box].empty, unread: "No unread messages.", read: "Nothing read here yet.", starred: "Star a message to keep it here." };
+  const SHOW_EMPTY: Record<Show, string> = { all: BOX_TEXT[box].empty, unread: "No unread messages.", read: "Nothing read here yet.", starred: "Star a message to keep it here.", mentions: "Nobody has tagged you in a note here." };
   if (items.length === 0)
     return (
       <>
@@ -229,6 +233,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const { a, contact, jobNumber } = open;
   // Clicking a message open marks it read for you (only you); the one shown by default is not.
   if (explicit && current.unread) await user.db((tx) => setRead(tx, user.id, [current.id], true));
+  if (explicit && current.tagged) await user.db((tx) => markMentionsSeen(tx, user.id, [current.id]));
   const side = await user.db((tx) => loadMessageSide(tx, { id: a.id, contactId: a.contactId, jobId: a.jobId }));
   const sealed = a.sensitive || Boolean(a.airnycCaseId);
   const documents = a.jobId
@@ -315,6 +320,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                       <span className="flex items-baseline gap-2">
                         {unread && <span className="size-2 shrink-0 self-center rounded-full bg-primary" aria-label="Unread" />}
                         <span className={cn("truncate text-sm", unread ? "font-bold" : "font-semibold")}>{name}</span>
+                        {m.tagged && !active && <span className="shrink-0 self-center rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300" aria-label="You were tagged">@</span>}
                         {m.starred && <Star className="size-3.5 shrink-0 self-center fill-amber-400 text-amber-500" aria-label="Starred" />}
                         <span className={cn("ml-auto shrink-0 text-xs tabular-nums", unread ? "font-semibold text-primary" : "text-muted-foreground")}>{listTime(m.occurredAt, now)}</span>
                       </span>
@@ -554,7 +560,18 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
             )}
 
             {/* ---------- internal notes & tasks (team only) ---------- */}
-            <section aria-label="Notes and tasks" className="grid gap-4 rounded-lg border border-border/70 bg-muted/30 p-3 md:grid-cols-2">
+            <details open={current.tagged || undefined} className="group rounded-lg border border-border/70 bg-muted/30">
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium select-none [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
+                Notes &amp; tasks
+                <span className="font-normal text-muted-foreground">
+                  · {side.notes.length} {side.notes.length === 1 ? "note" : "notes"} · {side.tasks.filter((t) => t.status !== "DONE").length} open {side.tasks.filter((t) => t.status !== "DONE").length === 1 ? "task" : "tasks"}
+                </span>
+                {current.tagged && <span className="rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">you were tagged</span>}
+                <span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">Show</span>
+                <span className="ml-auto hidden text-xs font-normal text-muted-foreground group-open:inline">Minimize</span>
+              </summary>
+            <section aria-label="Notes and tasks" className="grid gap-4 border-t border-border/70 p-3 md:grid-cols-2">
               <div className="min-w-0 space-y-2">
                 <h3 className="text-sm font-semibold">
                   Internal notes <span className="font-normal text-muted-foreground">· only your team sees these</span>
@@ -563,8 +580,11 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                   <p className="text-xs text-muted-foreground">AIRnyc message: add notes in the AIRnyc case instead.</p>
                 ) : (
                   <ActionForm action={addMessageNoteAction.bind(null, a.id)} className="space-y-1.5">
-                    <Textarea name="body" required maxLength={10000} rows={2} placeholder="Add a note for the team…" aria-label="Internal note" className="min-h-14 bg-card text-sm" />
-                    <SubmitButton size="xs">Add note</SubmitButton>
+                    <Textarea id="message-note" name="body" required maxLength={10000} rows={2} placeholder="Add a note for the team… type @ to tag someone" aria-label="Internal note" className="min-h-14 bg-card text-sm" />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <TagButtons target="message-note" people={side.staff.filter((p) => p.id !== user.id).map((p) => ({ id: p.id, tag: tagName(p, side.staff) }))} />
+                      <SubmitButton size="xs">Add note</SubmitButton>
+                    </div>
                   </ActionForm>
                 )}
                 {side.notes.length > 0 ? (
@@ -575,6 +595,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                         <p className="mt-0.5 text-[11px] text-muted-foreground">
                           {n.authorName ?? "Team"} · {fmtDate(n.at, true)}
                           {!n.onThis && " · on this contact/job"}
+                          {n.mentions.length > 0 && ` · tagged ${n.mentions.map((id) => (id === user.id ? "you" : (side.staff.find((p) => p.id === id)?.name ?? "someone"))).join(", ")}`}
                         </p>
                       </li>
                     ))}
@@ -624,6 +645,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                 )}
               </div>
             </section>
+            </details>
           </div>
         </article>
       </div>

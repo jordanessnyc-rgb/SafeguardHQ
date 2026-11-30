@@ -9,7 +9,7 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { schema as s, type Tx } from "@/lib/db";
 
-export const SHOW = ["all", "unread", "read", "starred"] as const;
+export const SHOW = ["all", "unread", "read", "starred", "mentions"] as const;
 export type Show = (typeof SHOW)[number];
 
 /** Incoming messages older than this count as read for someone who never opened them. */
@@ -23,7 +23,25 @@ export const isStarred = (userId: string): SQL<boolean> => sql<boolean>`coalesce
 export const isUnread = (userId: string): SQL<boolean> =>
   sql<boolean>`(${s.activities.direction} = 'INBOUND' and ${s.activities.occurredAt} > now() - make_interval(days => ${UNREAD_WINDOW_DAYS}) and not (coalesce(${raw}->'readBy', '{}'::jsonb) ? ${userId}))`;
 
+/** Notes about this message that @tag this person; `unseen` = they haven't opened the message since. */
+const taggedNote = (userId: string, unseen: boolean) =>
+  sql`exists (select 1 from activities n where n.type = 'NOTE' and coalesce(n.raw, '{}'::jsonb)->>'aboutActivityId' = ${s.activities.id}::text and coalesce(n.raw->'mentions', '[]'::jsonb) ? ${userId}${unseen ? sql` and not (coalesce(n.raw->'readBy', '{}'::jsonb) ? ${userId})` : sql``})`;
+export const mentionsMe = (userId: string): SQL<boolean> => sql<boolean>`${taggedNote(userId, false)}`;
+export const unseenMention = (userId: string): SQL<boolean> => sql<boolean>`${taggedNote(userId, true)}`;
+
+/** Marks the notes on these messages that tag this person as seen by them. */
+export async function markMentionsSeen(tx: Tx, userId: string, messageIds: string[]) {
+  check(userId, messageIds);
+  if (!messageIds.length) return;
+  const notes = await tx
+    .select({ id: s.activities.id })
+    .from(s.activities)
+    .where(and(eq(s.activities.type, "NOTE"), inArray(sql`${raw}->>'aboutActivityId'`, messageIds), sql`coalesce(${raw}->'mentions', '[]'::jsonb) ? ${userId}`));
+  await setRead(tx, userId, notes.map((n) => n.id), true);
+}
+
 export function showWhere(show: Show, userId: string): SQL | undefined {
+  if (show === "mentions") return mentionsMe(userId);
   if (show === "unread") return isUnread(userId);
   if (show === "read") return sql`not ${isUnread(userId)}`;
   if (show === "starred") return isStarred(userId);
