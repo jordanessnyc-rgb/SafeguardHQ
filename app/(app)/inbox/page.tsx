@@ -4,7 +4,8 @@ import { ArrowLeft, ChevronLeft, ChevronRight, ImageOff, MailOpen, MessageSquare
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { SubmitButton } from "@/components/forms";
+import { ActionForm, SubmitButton } from "@/components/forms";
+import { Textarea } from "@/components/ui/textarea";
 import { JobPicker } from "@/components/job-picker";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { QueueTabs, type MessageBox } from "@/components/review-queue";
@@ -26,6 +27,8 @@ import { inboxReviewWhere, OUTBOX_WAITING, suggestJob } from "@/lib/queues";
 import { cn } from "@/lib/utils";
 import { isStarred, isUnread, setRead, SHOW, showWhere, type Show } from "@/lib/inbox/flags";
 import { markAllReadAction, markUnreadAction, toggleStarAction } from "./flag-actions";
+import { loadMessageSide } from "@/lib/inbox/side";
+import { addMessageNoteAction, addMessageTaskAction, toggleTaskDoneAction } from "./side-actions";
 import { reviewActivity } from "../comms/actions";
 
 export const metadata = { title: "Messages" };
@@ -226,6 +229,8 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const { a, contact, jobNumber } = open;
   // Clicking a message open marks it read for you (only you); the one shown by default is not.
   if (explicit && current.unread) await user.db((tx) => setRead(tx, user.id, [current.id], true));
+  const side = await user.db((tx) => loadMessageSide(tx, { id: a.id, contactId: a.contactId, jobId: a.jobId }));
+  const sealed = a.sensitive || Boolean(a.airnycCaseId);
   const documents = a.jobId
     ? await user.db((tx) => tx.select({ id: s.documents.id, title: s.documents.title, containsPricing: s.documents.containsPricing }).from(s.documents).where(and(eq(s.documents.jobId, a.jobId!), isNull(s.documents.archivedAt), isNotNull(s.documents.storagePath))))
     : [];
@@ -547,6 +552,78 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
               </p>
             </section>
             )}
+
+            {/* ---------- internal notes & tasks (team only) ---------- */}
+            <section aria-label="Notes and tasks" className="grid gap-4 rounded-lg border border-border/70 bg-muted/30 p-3 md:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <h3 className="text-sm font-semibold">
+                  Internal notes <span className="font-normal text-muted-foreground">· only your team sees these</span>
+                </h3>
+                {sealed ? (
+                  <p className="text-xs text-muted-foreground">AIRnyc message: add notes in the AIRnyc case instead.</p>
+                ) : (
+                  <ActionForm action={addMessageNoteAction.bind(null, a.id)} className="space-y-1.5">
+                    <Textarea name="body" required maxLength={10000} rows={2} placeholder="Add a note for the team…" aria-label="Internal note" className="min-h-14 bg-card text-sm" />
+                    <SubmitButton size="xs">Add note</SubmitButton>
+                  </ActionForm>
+                )}
+                {side.notes.length > 0 ? (
+                  <ul className="space-y-1.5">
+                    {side.notes.map((n) => (
+                      <li key={n.id} className="rounded-md border border-amber-300/50 bg-amber-50 px-2.5 py-1.5 text-sm dark:border-amber-800/60 dark:bg-amber-950/30">
+                        <p className="break-words whitespace-pre-line">{n.sensitive ? "AIRnyc note (protected)" : n.body}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {n.authorName ?? "Team"} · {fmtDate(n.at, true)}
+                          {!n.onThis && " · on this contact/job"}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No notes yet.</p>
+                )}
+              </div>
+
+              <div className="min-w-0 space-y-2">
+                <h3 className="text-sm font-semibold">
+                  Tasks <span className="font-normal text-muted-foreground">· also on the Tasks page</span>
+                </h3>
+                <ActionForm action={addMessageTaskAction.bind(null, a.id)} className="flex flex-wrap items-center gap-1.5">
+                  <Input name="title" required maxLength={300} placeholder="e.g. Call back with availability" aria-label="Task" className="h-8 min-w-0 flex-[1_1_12rem] bg-card text-sm" />
+                  <Input name="dueAt" type="date" aria-label="Due date" className="h-8 w-auto bg-card text-sm" />
+                  <NativeSelect name="assignee" defaultValue={user.id} aria-label="Assign to" className="h-8 w-auto bg-card text-sm">
+                    {side.staff.map((p) => (
+                      <option key={p.id} value={p.id}>{p.id === user.id ? "Me" : p.name}</option>
+                    ))}
+                  </NativeSelect>
+                  <SubmitButton size="xs">Add task</SubmitButton>
+                </ActionForm>
+                {side.tasks.length > 0 ? (
+                  <ul className="divide-y divide-border/60 rounded-md border bg-card">
+                    {side.tasks.map((t) => {
+                      const done = t.status === "DONE";
+                      const late = !done && t.dueAt && t.dueAt < now;
+                      return (
+                        <li key={t.id} className="flex items-center gap-2 px-2.5 py-1.5 text-sm">
+                          <form action={toggleTaskDoneAction.bind(null, t.id, !done)}>
+                            <button type="submit" aria-label={done ? `Reopen ${t.title}` : `Mark ${t.title} done`} className={cn("flex size-4 items-center justify-center rounded border", done ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card hover:border-primary")}>
+                              {done && <span className="text-[10px] leading-none">✓</span>}
+                            </button>
+                          </form>
+                          <span className={cn("min-w-0 flex-1 truncate", done && "text-muted-foreground line-through")}>{t.title}</span>
+                          <span className={cn("shrink-0 text-xs", late ? "font-medium text-destructive" : "text-muted-foreground")}>
+                            {t.assignee === user.id ? "Me" : (t.assigneeName ?? "Unassigned")}
+                            {t.dueAt && ` · ${late ? "overdue " : "due "}${fmtDate(t.dueAt)}`}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No tasks yet.</p>
+                )}
+              </div>
+            </section>
           </div>
         </article>
       </div>
