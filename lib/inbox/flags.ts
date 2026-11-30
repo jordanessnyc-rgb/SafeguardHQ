@@ -9,7 +9,7 @@
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { schema as s, type Tx } from "@/lib/db";
 
-export const SHOW = ["all", "unread", "read", "starred", "mentions"] as const;
+export const SHOW = ["all", "unread", "read", "starred", "unknown", "mentions"] as const;
 export type Show = (typeof SHOW)[number];
 
 /** Incoming messages older than this count as read for someone who never opened them. */
@@ -42,6 +42,7 @@ export async function markMentionsSeen(tx: Tx, userId: string, messageIds: strin
 
 export function showWhere(show: Show, userId: string): SQL | undefined {
   if (show === "mentions") return mentionsMe(userId);
+  if (show === "unknown") return sql`${s.activities.contactId} is null`;
   if (show === "unread") return isUnread(userId);
   if (show === "read") return sql`not ${isUnread(userId)}`;
   if (show === "starred") return isStarred(userId);
