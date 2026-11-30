@@ -624,3 +624,11 @@ changes worth knowing:
 - **Middle:** emails, texts and calls with the person grouped by day (New York), oldest at the top and opened scrolled to the newest. Each item expands to the full text, with links to the job and to Messages; sealed AIRnyc items stay sealed. A one-line "Type a message…" bar opens the existing compose form, or explains why not when DND is on.
 - **Right:** an icon rail switches between **Notes** (add, search; includes notes on their jobs), **Tasks** (add, tick done), **Appointments** (their scheduled jobs, upcoming/past), **Documents** (on their jobs; RLS hides priced ones from VAs) and **Jobs & properties**. Tab/panel choices are in the URL (`?tab=`, `?panel=`, `?q=`).
 - Data: `lib/contacts/workspace.ts` (viewer's RLS transaction); view: `app/(app)/contacts/[id]/workspace-view.tsx`. Tests: `tests/db/contact-workspace.test.ts`.
+
+## 2026-11-30 — Messages: Unread / Read / Starred on the current layout
+
+- Requested so the live Messages page gets unread/starred filters **without waiting for the `PRODUCTION_DATABASE_URL` secret**, so **no migration**: the marks live in `activities.raw` (`raw.readBy` / `raw.starredBy`, `{ "<user id>": "<timestamp>" }`). The full conversation view with its own read/star tables is still in #36; when that ships it can take these marks over.
+- **Personal:** each person has their own read status and stars. **Unread** = an incoming email/text from the last 14 days that *you* haven't opened; older mail and anything sent counts as read, so the first visit isn't hundreds of unread items.
+- **Read** happens when you click a message open (not for the one shown by default). "Mark unread" on the open message, "Mark all as read" for the list, a star on the open message; chips **All / Unread (count) / Read / Starred** above the list in every box (To file, Inbox, Sent, Archived).
+- Writes are single SQL statements that only touch those two keys. Code that rewrites `raw` (archive, worker mailbox moves, email backfill) spreads the existing object, so the marks survive; a worker write landing in the same instant as a click could drop that one mark, which is harmless.
+- Tests: `tests/db/inbox-flags.test.ts` (runs as a VA, so RLS allows it).

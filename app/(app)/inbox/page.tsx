@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
-import { ArrowLeft, ChevronLeft, ChevronRight, ImageOff, MessageSquare, Paperclip, Sparkles } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ImageOff, MailOpen, MessageSquare, Paperclip, Sparkles, Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -24,6 +24,8 @@ import type { EmailMeta, MailAddress } from "@/lib/mail/meta";
 import { formatPhone } from "@/lib/phone";
 import { inboxReviewWhere, OUTBOX_WAITING, suggestJob } from "@/lib/queues";
 import { cn } from "@/lib/utils";
+import { isStarred, isUnread, setRead, SHOW, showWhere, type Show } from "@/lib/inbox/flags";
+import { markAllReadAction, markUnreadAction, toggleStarAction } from "./flag-actions";
 import { reviewActivity } from "../comms/actions";
 
 export const metadata = { title: "Messages" };
@@ -94,6 +96,8 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const now = new Date();
   const box: MessageBox = sp.box === "inbox" || sp.box === "sent" || sp.box === "archived" ? sp.box : "review";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  // Unread / Read / Starred are personal (lib/inbox/flags.ts).
+  const show: Show = SHOW.find((v) => v === sp.show) ?? "all";
   const search: SQL | undefined = q ? or(ilike(s.activities.subject, `%${q}%`), ilike(s.activities.body, `%${q}%`), ilike(s.activities.fromAddress, `%${q}%`), ilike(s.activities.toAddress, `%${q}%`)) : undefined;
   const notTrashed = sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`;
   const boxWhere: Record<MessageBox, SQL | undefined> = {
@@ -103,8 +107,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     archived: and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS"]), isNotNull(s.activities.archivedAt), notTrashed),
     outbox: undefined,
   };
-  const where = and(boxWhere[box], search);
-  const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail } = await user.db(async (tx) => ({
+  const where = and(boxWhere[box], search, showWhere(show, user.id));
+  const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail, unreadCount } = await user.db(async (tx) => ({
+    unreadCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, isUnread(user.id))))[0].n,
     items: await tx
       .select({
         id: s.activities.id,
@@ -118,6 +123,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         sensitive: s.activities.sensitive,
         attachmentCount: sql<number>`coalesce(jsonb_array_length(${s.activities.attachments}), 0)`.mapWith(Number),
         hasGuess: sql<boolean>`${s.activities.aiClassification} ? 'category'`,
+        direction: s.activities.direction,
+        unread: isUnread(user.id),
+        starred: isStarred(user.id),
         contact: { id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName },
       })
       .from(s.activities)
@@ -163,16 +171,31 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const searchForm = (
     <form className="flex gap-1 border-b border-border/70 p-2.5" role="search">
       {box !== "review" && <input type="hidden" name="box" value={box} />}
+      {show !== "all" && <input type="hidden" name="show" value={show} />}
       <Input name="q" type="search" defaultValue={q} placeholder="Search sender, subject or text" aria-label="Search messages" className="h-8" />
     </form>
   );
+  const showHref = (v: Show) => `/inbox?${new URLSearchParams({ ...(box === "review" ? {} : { box }), ...(v === "all" ? {} : { show: v }), ...(q ? { q } : {}) })}`.replace(/\?$/, "");
+  const showTabs = (
+    <nav aria-label="Show" className="flex gap-1 border-b border-border/70 px-2.5 py-2">
+      {([["all", "All"], ["unread", "Unread"], ["read", "Read"], ["starred", "Starred"]] as const).map(([v, label]) => (
+        <Link key={v} href={showHref(v)} aria-current={show === v ? "page" : undefined} className={cn("chip h-7 gap-1 px-2.5 text-xs", show === v && "chip-on")}>
+          {v === "starred" && <Star className="size-3" />}
+          {label}
+          {v === "unread" && unreadCount > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{unreadCount > 999 ? "999+" : unreadCount}</span>}
+        </Link>
+      ))}
+    </nav>
+  );
+  const SHOW_EMPTY: Record<Show, string> = { all: BOX_TEXT[box].empty, unread: "No unread messages.", read: "Nothing read here yet.", starred: "Star a message to keep it here." };
   if (items.length === 0)
     return (
       <>
         {header}
         <div className="panel overflow-hidden">
           {searchForm}
-          <EmptyState>{q ? `Nothing matches "${q}".` : BOX_TEXT[box].empty}</EmptyState>
+          {showTabs}
+          <EmptyState>{q ? `Nothing matches "${q}".` : SHOW_EMPTY[show]}</EmptyState>
         </div>
       </>
     );
@@ -186,7 +209,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const index = found >= 0 ? found : Math.min(Math.max(0, at), items.length - 1);
   const explicit = Boolean(requested);
   const current = items[index];
-  const base = `/inbox?${box === "review" ? "" : `box=${box}&`}${q ? `q=${encodeURIComponent(q)}&` : ""}`;
+  const base = `/inbox?${box === "review" ? "" : `box=${box}&`}${show === "all" ? "" : `show=${show}&`}${q ? `q=${encodeURIComponent(q)}&` : ""}`;
   const href = (i: number) => `${base}id=${items[i].id}&at=${i}`;
   const afterGone = items[index + 1] ? href(index + 1) : items[index - 1] ? href(index - 1) : base.replace(/[?&]$/, "");
   const prev = items[index - 1] ? href(index - 1) : null;
@@ -201,6 +224,8 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
       .where(eq(s.activities.id, current.id)),
   );
   const { a, contact, jobNumber } = open;
+  // Clicking a message open marks it read for you (only you); the one shown by default is not.
+  if (explicit && current.unread) await user.db((tx) => setRead(tx, user.id, [current.id], true));
   const documents = a.jobId
     ? await user.db((tx) => tx.select({ id: s.documents.id, title: s.documents.title, containsPricing: s.documents.containsPricing }).from(s.documents).where(and(eq(s.documents.jobId, a.jobId!), isNull(s.documents.archivedAt), isNotNull(s.documents.storagePath))))
     : [];
@@ -253,8 +278,15 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         {/* ---------- message list ---------- */}
         <nav aria-label="Messages to file" className={cn("min-w-0 border-r border-border/70 bg-muted/20 lg:block", explicit && "hidden")}>
           {searchForm}
-          <div className="flex items-center justify-between border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
-            <span>{total > items.length ? `Newest ${items.length} of ${total}` : `${total} ${BOX_TEXT[box].listLabel}`}</span>
+          {showTabs}
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
+            <span>{total > items.length ? `Newest ${items.length} of ${total}` : `${total} ${show === "all" ? BOX_TEXT[box].listLabel : show}`}</span>
+            {items.some((m) => m.unread && m.id !== current.id) && (
+              <form action={markAllReadAction}>
+                {items.filter((m) => m.unread).map((m) => <input key={m.id} type="hidden" name="id" value={m.id} />)}
+                <button type="submit" className="font-medium text-primary hover:underline">Mark all as read</button>
+              </form>
+            )}
             <span className="hidden lg:inline">
               <kbd className="rounded border bg-muted px-1 font-mono">J</kbd> <kbd className="rounded border bg-muted px-1 font-mono">K</kbd> to move
             </span>
@@ -263,6 +295,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
             {items.map((m, i) => {
               const name = (m.type === "SMS" ? null : m.fromName) ?? (m.contact?.id ? personName(m.contact) : null) ?? (m.fromAddress?.startsWith("+") ? formatPhone(m.fromAddress) : m.fromAddress) ?? "Unknown";
               const active = m.id === current.id;
+              const unread = m.unread && !active;
               return (
                 <li key={m.id}>
                   <Link
@@ -275,12 +308,14 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                     <Avatar name={name} className="mt-0.5 size-8 text-xs" />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
-                        <span className="truncate text-sm font-semibold">{name}</span>
-                        <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{listTime(m.occurredAt, now)}</span>
+                        {unread && <span className="size-2 shrink-0 self-center rounded-full bg-primary" aria-label="Unread" />}
+                        <span className={cn("truncate text-sm", unread ? "font-bold" : "font-semibold")}>{name}</span>
+                        {m.starred && <Star className="size-3.5 shrink-0 self-center fill-amber-400 text-amber-500" aria-label="Starred" />}
+                        <span className={cn("ml-auto shrink-0 text-xs tabular-nums", unread ? "font-semibold text-primary" : "text-muted-foreground")}>{listTime(m.occurredAt, now)}</span>
                       </span>
                       <span className="flex items-center gap-1 text-sm">
                         {m.type === "SMS" && <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" aria-label="Text message" />}
-                        <span className="truncate">{m.sensitive ? "AIRnyc — protected" : m.type === "SMS" ? "Text message" : m.subject || "(no subject)"}</span>
+                        <span className={cn("truncate", unread && "font-semibold")}>{m.sensitive ? "AIRnyc — protected" : m.type === "SMS" ? "Text message" : m.subject || "(no subject)"}</span>
                         {m.attachmentCount > 0 && <Paperclip className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has attachments" />}
                       </span>
                       <span className="line-clamp-2 text-xs text-muted-foreground">{m.sensitive ? "Open to reveal (logged)." : splitQuoted(m.snippet ?? "").main.replace(/\s+/g, " ").trim() || "(no text)"}</span>
@@ -304,6 +339,18 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
             <Link href={base.replace(/[?&]$/, "")} className={cn(buttonVariants({ size: "sm", variant: "ghost" }), "lg:hidden")}>
               <ArrowLeft /> All messages
             </Link>
+            <form action={toggleStarAction.bind(null, current.id)}>
+              <button type="submit" aria-label={current.starred ? "Unstar" : "Star"} title={current.starred ? "Unstar" : "Star"} className={buttonVariants({ size: "icon-sm", variant: "ghost" })}>
+                <Star className={cn(current.starred && "fill-amber-400 text-amber-500")} />
+              </button>
+            </form>
+            {current.direction === "INBOUND" && (
+              <form action={markUnreadAction.bind(null, current.id, base.replace(/[?&]$/, ""))}>
+                <button type="submit" title="Mark as unread" className={cn(buttonVariants({ size: "sm", variant: "ghost" }), "text-xs")}>
+                  <MailOpen /> Mark unread
+                </button>
+              </form>
+            )}
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
               {index + 1} of {items.length}
             </span>
