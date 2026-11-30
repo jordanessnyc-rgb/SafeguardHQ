@@ -25,11 +25,11 @@ import type { EmailMeta, MailAddress } from "@/lib/mail/meta";
 import { formatPhone } from "@/lib/phone";
 import { inboxReviewWhere, OUTBOX_WAITING, suggestJob } from "@/lib/queues";
 import { cn } from "@/lib/utils";
-import { isStarred, isUnread, markMentionsSeen, setRead, SHOW, showWhere, unseenMention, type Show } from "@/lib/inbox/flags";
+import { amongIds, isStarred, isUnread, loadTagged, markMentionsSeen, setRead, SHOW, showWhere, type Show } from "@/lib/inbox/flags";
 import { TagButtons } from "@/components/inbox/tag-buttons";
 import { markAllReadAction, markUnreadAction, toggleStarAction } from "./flag-actions";
 import { loadMessageSide, tagName } from "@/lib/inbox/side";
-import { conversationKeySql, domainLabel, groupConversations } from "@/lib/inbox/conversations";
+import { conversationKeySql, conversationWhere, domainLabel, groupConversations } from "@/lib/inbox/conversations";
 import { addMessageNoteAction, addMessageTaskAction, toggleTaskDoneAction } from "./side-actions";
 import { reviewActivity } from "../comms/actions";
 
@@ -112,7 +112,8 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     archived: and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS"]), isNotNull(s.activities.archivedAt), notTrashed),
     outbox: undefined,
   };
-  const where = and(boxWhere[box], search, showWhere(show, user.id));
+  const tagged = await user.db((tx) => loadTagged(tx, user.id));
+  const where = and(boxWhere[box], search, showWhere(show, user.id, tagged));
   // Every box lists one row per conversation (person / company / number). In To file, the row is the
   // newest waiting message and filing can take the rest from that sender with it.
   const grouped = true;
@@ -127,7 +128,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const convOf = new Map((conv?.heads ?? []).map((h) => [h.id, h]));
   const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail, unreadCount, mentionCount } = await user.db(async (tx) => ({
     unreadCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, isUnread(user.id))))[0].n,
-    mentionCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, unseenMention(user.id))))[0].n,
+    mentionCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, amongIds(tagged.unseen))))[0].n,
     items: await tx
       .select({
         id: s.activities.id,
@@ -145,7 +146,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         direction: s.activities.direction,
         unread: isUnread(user.id),
         starred: isStarred(user.id),
-        tagged: unseenMention(user.id),
+        tagged: amongIds(tagged.unseen),
         convKey: conversationKeySql,
         contact: { id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName },
       })
@@ -258,7 +259,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         a: s.activities,
         contact: { id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName },
         jobNumber: s.jobs.jobNumber,
-        flags: { unread: isUnread(user.id), starred: isStarred(user.id), tagged: unseenMention(user.id) },
+        flags: { unread: isUnread(user.id), starred: isStarred(user.id), tagged: amongIds(tagged.unseen) },
       })
       .from(s.activities)
       .leftJoin(s.contacts, eq(s.contacts.id, s.activities.contactId))
@@ -272,7 +273,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         tx
           .select({ id: s.activities.id, type: s.activities.type, direction: s.activities.direction, subject: s.activities.subject, snippet: sql<string | null>`left(${s.activities.body}, 160)`, occurredAt: s.activities.occurredAt, sensitive: s.activities.sensitive, unread: isUnread(user.id), archivedAt: s.activities.archivedAt })
           .from(s.activities)
-          .where(and(sql`${conversationKeySql} = ${current.convKey}`, inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS"]), notTrashed))
+          .where(and(conversationWhere(current.convKey), inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS"]), notTrashed))
           .orderBy(desc(s.activities.occurredAt))
           .limit(50),
       )
