@@ -198,9 +198,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   );
   const showHref = (v: Show) => `/inbox?${new URLSearchParams({ ...(box === "review" ? {} : { box }), ...(v === "all" ? {} : { show: v }), ...(q ? { q } : {}) })}`.replace(/\?$/, "");
   const showTabs = (
-    <nav aria-label="Show" className="flex gap-1 border-b border-border/70 px-2.5 py-2">
+    <nav aria-label="Show" className="flex min-w-0 flex-wrap gap-1 border-b border-border/70 px-2.5 py-2">
       {([["all", "All"], ["unread", "Unread"], ["read", "Read"], ["starred", "Starred"], ["unknown", "Not in CRM"], ["mentions", "@ Mentions"]] as const).map(([v, label]) => (
-        <Link key={v} href={showHref(v)} aria-current={show === v ? "page" : undefined} className={cn("chip h-7 gap-1 px-2.5 text-xs", show === v && "chip-on")}>
+        <Link key={v} href={showHref(v)} aria-current={show === v ? "page" : undefined} className={cn("chip h-7 shrink-0 gap-1 px-2.5 text-xs whitespace-nowrap", show === v && "chip-on")}>
           {v === "starred" && <Star className="size-3" />}
           {label}
           {v === "unread" && unreadCount > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{unreadCount > 999 ? "999+" : unreadCount}</span>}
