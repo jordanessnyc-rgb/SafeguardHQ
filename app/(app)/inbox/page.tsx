@@ -113,9 +113,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     outbox: undefined,
   };
   const where = and(boxWhere[box], search, showWhere(show, user.id));
-  // Inbox, Sent and Archived list one row per conversation (person / company / number); To file stays
-  // one row per message, since each one is filed on its own.
-  const grouped = box !== "review";
+  // Every box lists one row per conversation (person / company / number). In To file, the row is the
+  // newest waiting message and filing can take the rest from that sender with it.
+  const grouped = true;
   const conv = grouped
     ? await user.db(async (tx) =>
         groupConversations(
@@ -170,7 +170,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   }));
 
   const BOX_TEXT: Record<MessageBox, { description: string; empty: string; listLabel: string }> = {
-    review: { description: "Messages that still need a person: file each one under a category and a job.", empty: "All caught up — nothing to file.", listLabel: "to file" },
+    review: { description: "Messages that still need a person, grouped by sender: file them under a category and a job, one by one or all from that sender at once.", empty: "All caught up — nothing to file.", listLabel: "to file" },
     inbox: { description: "Every email and text that has come in. Reply, forward, archive or delete from here; your Titan mailbox follows.", empty: "Nothing in the inbox.", listLabel: "in the inbox" },
     sent: { description: "Emails and texts sent from the CRM, plus copies of mail sent from Titan.", empty: "Nothing sent yet.", listLabel: "sent" },
     archived: { description: "Archived mail and texts. Put one back in the inbox if you need it again.", empty: "Nothing archived.", listLabel: "archived" },
@@ -239,6 +239,11 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     }
   }
   const index = found >= 0 ? found : Math.min(Math.max(0, at), items.length - 1);
+  const rowName = (m: (typeof items)[number]) => {
+    const other = m.direction === "OUTBOUND" ? (m.toAddress ?? "").split(",")[0].trim() || null : m.fromAddress;
+    const contactName = m.contact?.id && (m.contact.firstName || m.contact.lastName) ? personName(m.contact) : null;
+    return contactName ?? (m.type === "SMS" || m.direction === "OUTBOUND" ? null : m.fromName) ?? domainLabel(m.convKey) ?? (other?.startsWith("+") ? formatPhone(other) : other) ?? "Unknown";
+  };
   const explicit = Boolean(requested);
   const current = items[index];
   const base = `/inbox?${box === "review" ? "" : `box=${box}&`}${show === "all" ? "" : `show=${show}&`}${q ? `q=${encodeURIComponent(q)}&` : ""}`;
@@ -278,6 +283,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     if (unreadIds.length) await user.db((tx) => setRead(tx, user.id, unreadIds, true));
     if (flags.tagged) await user.db((tx) => markMentionsSeen(tx, user.id, [a.id]));
   }
+  // To file: how many more from the same person / company are waiting (AIRnyc ones are never filed in bulk).
+  const waitingMore = box === "review" && !(a.sensitive || a.airnycCaseId) && !current.convKey.startsWith("m:") ? Math.max(0, (convOf.get(current.id)?.count ?? 1) - 1) : 0;
+  const convName = rowName(current);
   const side = await user.db((tx) => loadMessageSide(tx, { id: a.id, contactId: a.contactId, jobId: a.jobId }));
   const sealed = a.sensitive || Boolean(a.airnycCaseId);
   const documents = a.jobId
@@ -347,15 +355,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
           </div>
           <ul className="divide-y divide-border/60 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto">
             {items.map((m, i) => {
-              const other = m.direction === "OUTBOUND" ? (m.toAddress ?? "").split(",")[0].trim() || null : m.fromAddress;
-              const contactName = m.contact?.id && (m.contact.firstName || m.contact.lastName) ? personName(m.contact) : null;
-              const name =
-                (grouped ? contactName : null) ??
-                (m.type === "SMS" || m.direction === "OUTBOUND" ? null : m.fromName) ??
-                contactName ??
-                (grouped ? domainLabel(m.convKey) : null) ??
-                (other?.startsWith("+") ? formatPhone(other) : other) ??
-                "Unknown";
+              const name = rowName(m);
               const head = convOf.get(m.id);
               const active = m.id === current.id;
               const unreadN = active ? 0 : (head?.unread ?? (m.unread ? 1 : 0));
@@ -587,6 +587,20 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
             )}
             {box === "review" && (
             <section aria-label="File this message" className="space-y-3 rounded-lg border bg-sidebar/60 p-3">
+              {waitingMore > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed bg-background px-3 py-2 text-sm">
+                  <span className="text-muted-foreground">
+                    Not client work? File all <b className="text-foreground">{waitingMore + 1}</b> from {convName} as
+                  </span>
+                  {(["VENDOR", "SPAM", "OTHER"] as const).map((c) => (
+                    <FileForm key={c} action={review}>
+                      <input type="hidden" name="category" value={c} />
+                      <input type="hidden" name="sameSender" value="on" />
+                      <SubmitButton size="xs" variant="outline">{titleCase(c)}</SubmitButton>
+                    </FileForm>
+                  ))}
+                </div>
+              )}
               {guess && (
                 <FileForm action={review} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/25 bg-background p-3">
                   <input type="hidden" name="category" value={guess.category} />
@@ -610,6 +624,12 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                       {guess.summary}
                     </div>
                   </div>
+                  {waitingMore > 0 && (
+                    <label className="flex basis-full items-center gap-2 text-xs text-muted-foreground">
+                      <input type="checkbox" name="sameSender" defaultChecked className="size-3.5 accent-primary" />
+                      Also file the other {waitingMore} waiting from {convName} the same way
+                    </label>
+                  )}
                   <span data-accept>
                     <SubmitButton size="sm">Accept (A)</SubmitButton>
                   </span>
@@ -626,6 +646,12 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                   ))}
                 </NativeSelect>
                 <JobPicker jobs={jobs} defaultJobId={a.jobId} className="w-full sm:w-72" />
+                {waitingMore > 0 && (
+                    <label className="flex basis-full items-center gap-2 text-xs text-muted-foreground">
+                      <input type="checkbox" name="sameSender" defaultChecked className="size-3.5 accent-primary" />
+                      Also file the other {waitingMore} waiting from {convName} the same way
+                    </label>
+                  )}
                 <SubmitButton size="sm" variant={guess ? "outline" : "default"}>
                   File
                 </SubmitButton>
