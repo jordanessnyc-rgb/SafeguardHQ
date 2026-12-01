@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { findMentions, addMessageNote, tagName } from "@/lib/inbox/side";
-import { markMentionsSeen, showWhere, unseenMention } from "@/lib/inbox/flags";
+import { amongIds, loadTagged, markMentionsSeen, showWhere } from "@/lib/inbox/flags";
 import { createUser, hasTestDb, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
 
 describe("findMentions / tagName", () => {
@@ -41,7 +41,10 @@ describe.skipIf(!hasTestDb)("@mentions in message notes", () => {
   afterAll(async () => t?.close());
 
   const tagged = (u: TestUser, show: boolean) =>
-    u.as(async (tx) => (await tx.select({ id: s.activities.id }).from(s.activities).where(and(inArray(s.activities.id, [msg, other]), show ? showWhere("mentions", u.id) : unseenMention(u.id)))).map((r) => r.id));
+    u.as(async (tx) => {
+      const tg = await loadTagged(tx, u.id);
+      return (await tx.select({ id: s.activities.id }).from(s.activities).where(and(inArray(s.activities.id, [msg, other]), show ? showWhere("mentions", u.id, tg) : amongIds(tg.unseen)))).map((r) => r.id);
+    });
 
   it("tagging Jordan puts the message under his Mentions (not the author's)", async () => {
     const id = await andrea.as((tx) => addMessageNote(tx, msg, "@Jordan please approve the price. @Andrea reminder for me", andrea.id));

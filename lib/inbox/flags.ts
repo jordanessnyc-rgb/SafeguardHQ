@@ -23,11 +23,26 @@ export const isStarred = (userId: string): SQL<boolean> => sql<boolean>`coalesce
 export const isUnread = (userId: string): SQL<boolean> =>
   sql<boolean>`(${s.activities.direction} = 'INBOUND' and ${s.activities.occurredAt} > now() - make_interval(days => ${UNREAD_WINDOW_DAYS}) and not (coalesce(${raw}->'readBy', '{}'::jsonb) ? ${userId}))`;
 
-/** Notes about this message that @tag this person; `unseen` = they haven't opened the message since. */
-const taggedNote = (userId: string, unseen: boolean) =>
-  sql`exists (select 1 from activities n where n.type = 'NOTE' and coalesce(n.raw, '{}'::jsonb)->>'aboutActivityId' = ${s.activities.id}::text and coalesce(n.raw->'mentions', '[]'::jsonb) ? ${userId}${unseen ? sql` and not (coalesce(n.raw->'readBy', '{}'::jsonb) ? ${userId})` : sql``})`;
-export const mentionsMe = (userId: string): SQL<boolean> => sql<boolean>`${taggedNote(userId, false)}`;
-export const unseenMention = (userId: string): SQL<boolean> => sql<boolean>`${taggedNote(userId, true)}`;
+/** Which messages have a note that @tags this person (`unseen`: not opened by them since). */
+export type Tagged = { all: string[]; unseen: string[] };
+
+/**
+ * Loads the @tags for one person in a single small query (notes are few). The page then filters messages by
+ * this list. (Checking "is there a note tagging me?" inside the message query made the database search all
+ * notes again for every message, which took minutes on a real mailbox.)
+ */
+export async function loadTagged(tx: Tx, userId: string): Promise<Tagged> {
+  check(userId, []);
+  const rows = await tx
+    .select({ id: sql<string>`${raw}->>'aboutActivityId'`, seen: sql<boolean>`coalesce(${raw}->'readBy', '{}'::jsonb) ? ${userId}` })
+    .from(s.activities)
+    .where(and(eq(s.activities.type, "NOTE"), sql`${raw} ? 'aboutActivityId'`, sql`coalesce(${raw}->'mentions', '[]'::jsonb) ? ${userId}`));
+  const ok = rows.filter((r) => uuid.test(r.id));
+  return { all: [...new Set(ok.map((r) => r.id))], unseen: [...new Set(ok.filter((r) => !r.seen).map((r) => r.id))] };
+}
+
+/** "This message is one of these" as a yes/no column or filter (false for an empty list). */
+export const amongIds = (ids: string[]): SQL<boolean> => (ids.length ? sql<boolean>`${inArray(s.activities.id, ids)}` : sql<boolean>`false`);
 
 /** Marks the notes on these messages that tag this person as seen by them. */
 export async function markMentionsSeen(tx: Tx, userId: string, messageIds: string[]) {
@@ -40,8 +55,8 @@ export async function markMentionsSeen(tx: Tx, userId: string, messageIds: strin
   await setRead(tx, userId, notes.map((n) => n.id), true);
 }
 
-export function showWhere(show: Show, userId: string): SQL | undefined {
-  if (show === "mentions") return mentionsMe(userId);
+export function showWhere(show: Show, userId: string, tagged: Tagged = { all: [], unseen: [] }): SQL | undefined {
+  if (show === "mentions") return amongIds(tagged.all);
   if (show === "unknown") return sql`${s.activities.contactId} is null`;
   if (show === "unread") return isUnread(userId);
   if (show === "read") return sql`not ${isUnread(userId)}`;
