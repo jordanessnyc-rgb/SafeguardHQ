@@ -9,7 +9,8 @@ import * as s from "@/db/schema";
 import { mentionedIds, splitMentions } from "@/lib/team/mentions";
 import { loadContactPanel } from "@/lib/team/contact-panel";
 import { filterConversations, listConversations, loadThread, markConversationRead, toggleStar } from "@/lib/team/conversations";
-import { conversationKey, addInternalNote, assignConversation, notesFor, postTeamMessage, teamMembers, unreadForNav, viewWhere } from "@/lib/team/inbox";
+import { loadTagged, markMentionsSeen } from "@/lib/inbox/flags";
+import { conversationKey, keySql, addInternalNote, assignConversation, notesFor, postTeamMessage, teamMembers, unreadForNav, viewWhere } from "@/lib/team/inbox";
 import { createUser, hasTestDb, pgError, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
 
 describe("@mentions (no database)", () => {
@@ -62,18 +63,18 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
   const to = (...addresses: string[]) => ({ raw: { email: { from: { name: "PM", address: "pm@acme.test" }, to: addresses.map((address) => ({ name: "", address })), cc: [] } } });
 
   it("My inbox = what I received, what I sent, my text conversations and what's assigned to me", async () => {
-    const toMaria = await email({ fromAddress: "pm1@acme.test", ...to(va.claims.email!.toUpperCase()) }); // case doesn't matter
+    const toMaria = await email({ fromAddress: "pm1@one.test", ...to(va.claims.email!.toUpperCase()) }); // case doesn't matter
     // Sent from the CRM by Maria (approved_by), and sent from her own mailbox (from_address).
-    const [crmSent] = await t.db.insert(s.activities).values({ type: "EMAIL_OUT", direction: "OUTBOUND", subject: "Quote", externalId: "<out-1@ess>", toAddress: "client@acme.test" }).returning();
-    await t.db.insert(s.outboundMessages).values({ channel: "EMAIL", status: "SENT", toAddress: "client@acme.test", body: "Quote attached", externalId: "<out-1@ess>", approvedBy: va.id });
-    const [mailboxSent] = await t.db.insert(s.activities).values({ type: "EMAIL_OUT", direction: "OUTBOUND", subject: "Re: access", fromAddress: va.claims.email!, toAddress: "super@acme.test" }).returning();
+    const [crmSent] = await t.db.insert(s.activities).values({ type: "EMAIL_OUT", direction: "OUTBOUND", subject: "Quote", externalId: "<out-1@ess>", toAddress: "client@two.test" }).returning();
+    await t.db.insert(s.outboundMessages).values({ channel: "EMAIL", status: "SENT", toAddress: "client@two.test", body: "Quote attached", externalId: "<out-1@ess>", approvedBy: va.id });
+    const [mailboxSent] = await t.db.insert(s.activities).values({ type: "EMAIL_OUT", direction: "OUTBOUND", subject: "Re: access", fromAddress: va.claims.email!, toAddress: "super@three.test" }).returning();
     // Sam texted a tenant from the CRM; the tenant's reply is Sam's.
     await t.db.insert(s.outboundMessages).values({ channel: "SMS", status: "SENT", toAddress: "+19295550199", body: "Hi, confirming Friday", approvedBy: va2.id, sentAt: new Date() });
     const [reply] = await t.db.insert(s.activities).values({ type: "SMS", direction: "INBOUND", fromAddress: "+19295550199", body: "Yes Friday works" }).returning();
     // Assigned to Sam, with a later reply in the same thread.
-    const first = await email({ fromAddress: "kevin@acme.test", ...to("sales@ess-nyc.com") });
-    const later = await email({ fromAddress: "Kevin@acme.test", ...to("sales@ess-nyc.com") }); // same person, any case
-    const loose = await email({ fromAddress: "priya@acme.test", ...to("sales@ess-nyc.com") });
+    const first = await email({ fromAddress: "kevin@kevinco.test", ...to("sales@ess-nyc.com") });
+    const later = await email({ fromAddress: "Kevin@kevinco.test", ...to("sales@ess-nyc.com") }); // same company, any case
+    const loose = await email({ fromAddress: "priya@priya.test", ...to("sales@ess-nyc.com") });
     await va2.as(async (tx) => assignConversation(tx, { activity: first, assignee: va2.id, actor: { id: va2.id, name: "Sam Park" } }));
 
     expect(await ids(va, "mine")).toEqual([toMaria.id, crmSent.id, mailboxSent.id].sort());
@@ -94,7 +95,7 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
     await owner.as((tx) => assignConversation(tx, { activity: msg, assignee: va.id, actor: { id: owner.id, name: "Jordan Adhami" } }));
     const mine = await va.as((tx) => tx.select().from(s.notifications).where(eq(s.notifications.kind, "ASSIGNED")));
     expect(mine.map((n) => n.title)).toEqual(["Jordan Adhami assigned you “Mold question”"]);
-    expect(mine[0].href).toBe(`/inbox?c=${encodeURIComponent("a:pm4@acme.test")}`);
+    expect(mine[0].href).toBe(`/inbox?c=${encodeURIComponent("d:acme.test")}`); // one conversation per company
     await owner.as((tx) => assignConversation(tx, { activity: msg, assignee: null, actor: { id: owner.id, name: "Jordan Adhami" } }));
     expect((await ids(va, "unassigned"))).toContain(msg.id);
   });
@@ -206,5 +207,26 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
     expect(byOther).toHaveLength(0);
     const byOwner = await owner.as((tx) => tx.update(s.teamMessages).set({ deletedAt: new Date() }).where(eq(s.teamMessages.id, m.id)).returning());
     expect(byOwner).toHaveLength(1);
+  });
+
+  it("conversation tabs: Not in CRM, and @ Mentions from an internal comment until it's opened", async () => {
+    const [c] = await t.db.insert(s.contacts).values({ firstName: "Tabby", lastName: "Known" }).returning();
+    const known = await email({ fromAddress: "tabby@known.test", contactId: c.id, subject: "Known" });
+    const stranger = await email({ fromAddress: "who@stranger.test", subject: "Stranger" });
+    const members = await owner.as((tx) => teamMembers(tx));
+    await owner.as((tx) => addInternalNote(tx, { activity: stranger, body: "@Maria can you call them?", author: { id: owner.id, name: "Jordan Adhami" }, members }));
+    const tabs = async () =>
+      va.as(async (tx) => {
+        const all = await listConversations(tx, { me: va.id });
+        const tg = await loadTagged(tx, va.id);
+        const keys = new Set(tg.unseen.length ? (await tx.select({ key: keySql }).from(s.activities).where(inArray(s.activities.id, tg.unseen))).map((r) => r.key) : []);
+        return { unknown: filterConversations(all, "team", "unknown").map((r) => r.key), mentions: filterConversations(all, "team", "mentions", keys).map((r) => r.key) };
+      });
+    const before = await tabs();
+    expect(before.unknown).toContain(conversationKey(stranger));
+    expect(before.unknown).not.toContain(conversationKey(known));
+    expect(before.mentions).toEqual([conversationKey(stranger)]);
+    await va.as((tx) => markMentionsSeen(tx, va.id, [stranger.id])); // opening the conversation
+    expect((await tabs()).mentions).toEqual([]);
   });
 });

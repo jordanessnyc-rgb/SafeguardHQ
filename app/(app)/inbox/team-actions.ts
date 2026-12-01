@@ -49,7 +49,7 @@ export async function addNoteAction(activityId: string, _prev: ActionState, form
 
 // --- Conversation view -------------------------------------------------------------------------
 
-const keySchema = z.string().min(3).max(400).regex(/^(c|a|m):/);
+const keySchema = z.string().min(3).max(400).regex(/^[cpdem]:/);
 
 /** Star / unstar a conversation (personal). */
 export async function toggleStarAction(key: string) {

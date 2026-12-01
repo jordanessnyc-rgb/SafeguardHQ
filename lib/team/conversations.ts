@@ -41,40 +41,52 @@ const live = sql`${col(s.activities.archivedAt)} is null and not (coalesce(${col
 /** Every conversation of the last 180 days (newest first, up to 500), with the viewer's unread/star state. */
 export async function listConversations(tx: Tx, opts: { me: string; q?: string }): Promise<ConversationRow[]> {
   const q = opts.q?.trim();
+  // Fast path (measured on 40k messages): group first using cheap columns only, then work out whose each
+  // conversation is from its assignment and its 3 newest messages (ownerSql is the expensive part).
   const rows = await tx.execute<Record<string, unknown>>(sql`
     with m as (
-      select ${col(s.activities.id)} as id, ${col(s.activities.type)}::text as type, ${col(s.activities.direction)}::text as direction,
-        ${col(s.activities.subject)} as subject, ${col(s.activities.body)} as body, ${col(s.activities.occurredAt)} as occurred_at,
-        ${col(s.activities.contactId)} as contact_id, ${col(s.activities.sensitive)} as sensitive,
-        ${col(s.activities.fromAddress)} as from_address, ${col(s.activities.toAddress)} as to_address,
-        ${keySql} as key, ${ownerSql} as owner
+      select ${col(s.activities.id)} as id, ${col(s.activities.direction)}::text as direction, ${col(s.activities.occurredAt)} as occurred_at, ${keySql} as key
       from ${s.activities}
       where ${col(s.activities.type)}::text in ${MESSAGE_TYPES} and ${live} and ${col(s.activities.occurredAt)} > now() - interval '180 days'
     ), r as (
       select conversation_key, last_read_at from ${s.conversationReads} where user_id = ${opts.me}
     ), c as (
-      -- One pass over the messages (unread counted here, not with a sub-search per conversation).
-      select m.key, max(m.occurred_at) as last_at, (array_agg(m.id order by m.occurred_at desc))[1] as last_id,
-        (array_agg(m.owner order by m.occurred_at desc) filter (where m.owner is not null))[1] as owner,
-        bool_or(m.owner = ${opts.me}) as mine, bool_or(m.owner is not null) as owned,
+      select m.key, max(m.occurred_at) as last_at, (array_agg(m.id order by m.occurred_at desc))[1:3] as recent,
         count(*) filter (where m.direction = 'INBOUND' and m.occurred_at > coalesce(r.last_read_at, now() - interval '7 days'))::int as unread,
         r.last_read_at
       from m left join r on r.conversation_key = m.key
+      ${q ? sql`where m.key in (select ${keySql} from ${s.activities} where ${col(s.activities.type)}::text in ${MESSAGE_TYPES}
+                  and (${col(s.activities.subject)} ilike ${`%${q}%`} or ${col(s.activities.body)} ilike ${`%${q}%`} or ${col(s.activities.fromAddress)} ilike ${`%${q}%`} or ${col(s.activities.toAddress)} ilike ${`%${q}%`}))
+                or m.key in (select 'c:' || ct.id::text from ${s.contacts} ct where coalesce(ct.first_name, '') || ' ' || coalesce(ct.last_name, '') ilike ${`%${q}%`})` : sql``}
       group by m.key, r.last_read_at
+      order by max(m.occurred_at) desc
+      limit 500
+    ), own as (
+      select ${col(s.activities.id)} as id, ${ownerSql} as owner
+      from ${s.activities}
+      where ${col(s.activities.id)} in (select unnest(recent) from c)
+    ), co as (
+      select c.key,
+        coalesce(ca.assignee, (array_agg(own.owner order by ord) filter (where own.owner is not null))[1]) as owner,
+        coalesce(ca.assignee = ${opts.me}, bool_or(own.owner = ${opts.me}), false) as mine,
+        (ca.assignee is not null or bool_or(own.owner is not null)) as owned
+      from c
+      cross join lateral unnest(c.recent) with ordinality as u(id, ord)
+      left join own on own.id = u.id
+      left join ${s.conversationAssignments} ca on ca.conversation_key = c.key
+      group by c.key, ca.assignee
     )
-    select c.key, c.last_at, c.last_id, c.owner, c.mine, c.owned,
-      l.type as last_type, l.direction as last_direction, l.subject as last_subject, left(l.body, 200) as snippet, l.sensitive,
+    select c.key, c.last_at, c.recent[1] as last_id, co.owner, co.mine, co.owned,
+      l.type::text as last_type, l.direction::text as last_direction, l.subject as last_subject, left(l.body, 200) as snippet, l.sensitive,
       l.contact_id, ct.first_name, ct.last_name,
       case when l.direction = 'INBOUND' then l.from_address else l.to_address end as address,
       c.unread, st.created_at is not null as starred, c.last_read_at
     from c
-    join m l on l.id = c.last_id
+    join co on co.key = c.key
+    join ${s.activities} l on l.id = c.recent[1]
     left join ${s.contacts} ct on ct.id = l.contact_id
     left join ${s.conversationStars} st on st.user_id = ${opts.me} and st.conversation_key = c.key
-    ${q ? sql`where (coalesce(ct.first_name, '') || ' ' || coalesce(ct.last_name, '') ilike ${`%${q}%`} or c.key ilike ${`%${q}%`}
-                 or exists (select 1 from m m2 where m2.key = c.key and (m2.subject ilike ${`%${q}%`} or m2.body ilike ${`%${q}%`})))` : sql``}
-    order by c.last_at desc
-    limit 500`);
+    order by c.last_at desc`);
   return rows.rows.map((r) => ({
     key: String(r.key),
     lastAt: new Date(r.last_at as string),

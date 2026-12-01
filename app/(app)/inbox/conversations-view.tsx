@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarDays, ChevronDown, Clock3, EyeOff, Inbox, Mail, MailOpen, MessageSquare, Phone, PhoneCall, Star } from "lucide-react";
+import { AtSign, CalendarDays, ChevronDown, Clock3, EyeOff, Inbox, Mail, MailOpen, MessageSquare, Phone, PhoneCall, Star, UserRoundX } from "lucide-react";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { ContactPanel, UnknownSenderPanel } from "@/components/team/contact-panel";
@@ -16,6 +16,27 @@ import { cn } from "@/lib/utils";
 import { AssignForm } from "./assign-form";
 import { ConversationComposer, SelectAll, type Channel } from "./conversations-client";
 import { assignConversationAction, markReadAction, sendInConversationAction, toggleStarAction } from "./team-actions";
+import { addMessageTaskAction } from "./side-actions";
+import { ActionForm, SubmitButton } from "@/components/forms";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+
+/** "Add a task" under the client panel: linked to this person/job and to the conversation's last message. */
+function AddTaskForm({ activityId, members, me }: { activityId: string; members: Member[]; me: string }) {
+  return (
+    <ActionForm action={addMessageTaskAction.bind(null, activityId)} className="mt-4 space-y-1.5 border-t pt-3">
+      <div className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Add a task</div>
+      <Input name="title" required maxLength={300} placeholder="e.g. Call back with availability" aria-label="Task" className="h-8 text-sm" />
+      <div className="flex gap-1.5">
+        <Input name="dueAt" type="date" aria-label="Due date" className="h-8 min-w-0 flex-1 text-sm" />
+        <NativeSelect name="assignee" defaultValue={me} aria-label="Assign to" className="h-8 w-auto text-sm">
+          {members.map((m) => <option key={m.id} value={m.id}>{m.id === me ? "Me" : m.name}</option>)}
+        </NativeSelect>
+      </div>
+      <SubmitButton size="xs">Add task</SubmitButton>
+    </ActionForm>
+  );
+}
 
 const dayKey = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
 const dayLabel = (d: Date, now: Date) => (dayKey(d) === dayKey(now) ? "Today" : d.toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" }));
@@ -25,9 +46,11 @@ const initials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, "").split(/\
 const AVATAR = ["bg-sky-100 text-sky-800", "bg-rose-100 text-rose-800", "bg-violet-100 text-violet-800", "bg-amber-100 text-amber-800", "bg-emerald-100 text-emerald-800", "bg-indigo-100 text-indigo-800"];
 const tint = (name: string) => AVATAR[[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATAR.length];
 
-export function rowName(r: Pick<ConversationRow, "firstName" | "lastName" | "address">) {
+export function rowName(r: Pick<ConversationRow, "firstName" | "lastName" | "address"> & { key?: string }) {
   const n = [r.firstName, r.lastName].filter(Boolean).join(" ");
   if (n) return n;
+  // A company not in the CRM is one conversation for everyone there: show the company's domain.
+  if (r.key?.startsWith("d:")) return r.key.slice(2);
   return r.address?.startsWith("+") ? formatPhone(r.address) : (r.address ?? "Unknown");
 }
 
@@ -46,6 +69,8 @@ const TABS: { key: ConvTab; label: string; icon: typeof Inbox }[] = [
   { key: "all", label: "All", icon: Inbox },
   { key: "recent", label: "Recent", icon: Clock3 },
   { key: "starred", label: "Starred", icon: Star },
+  { key: "unknown", label: "Not in CRM", icon: UserRoundX },
+  { key: "mentions", label: "@ Mentions", icon: AtSign },
 ];
 const VIEWS: { key: InboxView; label: string }[] = [
   { key: "team", label: "Team inbox" },
@@ -131,9 +156,9 @@ export function ConversationsView(p: ConversationsViewProps) {
               <input name="q" type="search" defaultValue={q} placeholder="Search" aria-label="Search conversations" className="h-8 w-full rounded-lg border bg-card px-2.5 text-sm outline-none focus:border-primary/50" />
             </form>
           </div>
-          <div className="grid grid-cols-4 border-b px-1 pt-2">
+          <div className="grid grid-cols-6 border-b px-0.5 pt-2">
             {TABS.map(({ key, label, icon: Icon }) => (
-              <Link key={key} href={href({ tab: key, c: null })} aria-current={tab === key ? "page" : undefined} className={cn("relative flex flex-col items-center gap-0.5 border-b-2 pt-1 pb-2 text-xs", tab === key ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
+              <Link key={key} href={href({ tab: key, c: null })} aria-current={tab === key ? "page" : undefined} className={cn("relative flex min-w-0 flex-col items-center gap-0.5 border-b-2 px-0.5 pt-1 pb-2 text-center text-[11px] leading-tight", tab === key ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}>
                 <span className="relative">
                   <Icon className="size-[18px]" />
                   {key === "unread" && p.tabCounts.unread > 0 && (
@@ -316,6 +341,7 @@ export function ConversationsView(p: ConversationsViewProps) {
             ) : (
               <UnknownSenderPanel name={null} email={emailTo} phone={phone} />
             )}
+            {!protectedConv && last && <AddTaskForm activityId={last.id} members={members} me={me} />}
             <p className="mt-4 text-[11px] text-muted-foreground">Last message {fmtDate(selected.lastAt, true)}.</p>
           </aside>
         )}

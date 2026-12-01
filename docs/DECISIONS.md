@@ -689,3 +689,16 @@ changes worth knowing:
 - Groups: **by Status** (To do / Working on it / Done), **by Person** (one group per office team member + Not assigned), or **by Due date** (Overdue / Today / This week / Later / No due date). Finished items (Done / Not needed) sit in a collapsed last group for 14 days. **Everyone / Mine** filter.
 - Each row is edited in place and saves on change: item name, person, status pill, due date. Rows link to their job and contact. **"Add item"** at the bottom of a group creates a task with that group's status / person / due date, so asking someone to do something is adding it in their group (or picking them in the Person column). New items default to the person adding them.
 - Statuses map to the existing task statuses (OPEN → To do, IN_PROGRESS → Working on it, DONE, CANCELED → Not needed). Custom groups, priority and extra columns like Monday's need new columns, so they wait for the `PRODUCTION_DATABASE_URL` secret. Tests: `tests/db/team-board.test.ts`.
+
+## 2026-12-02 — #36 brought up to date: chat-style Messages + everything since, and a speed migration
+
+- Andrea chose the chat-style layout ("like this", with the #36 screenshot) as the main Messages page. #36 was merged with `main` (#39–#45) and with #42 (speed fix), and now:
+  - **Conversations use the live grouping rule** (`lib/inbox/conversations.ts`): one per CRM contact, per phone number, per company domain (`vercel.com`, sub-domains folded), or per personal address (gmail etc. and ess-nyc.com). `lib/team/inbox` re-uses it, so assignments, notes and links all use the same keys. Company conversations are named by their domain.
+  - **Tabs:** Unread / All / Recent / Starred plus **Not in CRM** and **@ Mentions** (conversations with a note that tags you, until you open them).
+  - **Internal comments** written in the conversation are the same kind of note as **Notes & tasks** under a message (`raw.aboutActivityId` + `raw.mentions`), so they show in both places and count for @ Mentions; the thread shows notes on the conversation and on any of its messages.
+  - **Opening a conversation** marks it read in the conversation view, marks its messages read in the classic boxes, and clears your @tags in it.
+  - **Add a task** in the client panel (linked to the person/job and the conversation's last message).
+  - The classic boxes (**To file** grouped by sender with file-all, Inbox, Sent, Archived) are unchanged from `main`; links keep `box=` so they never fall into the conversation view.
+- **Speed.** Measured on a 40,000-message test mailbox:
+  - **Migration 0038 `rls_initplan`** rewrites every public RLS policy so `is_staff()` / `is_owner()` / `current_app_role()` / `auth.uid()` are wrapped in `(select …)` and run once per query instead of once per row (Supabase's documented fix). Same conditions, so the same access; `tests/db/rls-initplan.test.ts` checks no bare call is left and that VA / owner / sub access still behaves. Opening a conversation: 2.9 s → 0.04 s; it speeds up every list in the CRM.
+  - The conversation list groups on cheap columns first and works out "whose conversation" only from its assignment and its **3 newest messages** (was: every message). 3.7 s → 0.4 s. So My inbox counts a conversation as yours when it's assigned to you or one of its 3 latest messages is yours.
