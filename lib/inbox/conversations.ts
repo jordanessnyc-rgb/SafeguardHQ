@@ -8,7 +8,7 @@
  *   e:<address>         — personal mailboxes (gmail, yahoo…) and our own domain stay one per address
  *   m:<message id>      — nothing to group on
  */
-import { sql, type SQL } from "drizzle-orm";
+import { and, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { schema as s } from "@/lib/db";
 
 /** Mail providers shared by unrelated people, plus our own domain: never grouped by domain. */
@@ -30,6 +30,19 @@ export const conversationKeySql: SQL<string> = sql<string>`case
   when ${email} is not null then 'e:' || ${email}
   else 'm:' || ${s.activities.id}::text
 end`;
+
+/**
+ * "Messages in this conversation", fast: a cheap filter on plain columns first (so the database can skip
+ * most rows), then the exact rule.
+ */
+export function conversationWhere(key: string): SQL {
+  const v = key.slice(2);
+  const exact = sql`${conversationKeySql} = ${key}`;
+  const like = `%${v.replace(/[\\%]/g, "\\$&")}%`;
+  if (key.startsWith("c:")) return eq(s.activities.contactId, v);
+  if (key.startsWith("m:")) return eq(s.activities.id, v);
+  return and(or(ilike(s.activities.fromAddress, like), ilike(s.activities.toAddress, like)), exact)!;
+}
 
 /** Same rule in TypeScript (tests and labels). */
 export function conversationKey(m: { id: string; contactId: string | null; type: string; direction: string | null; fromAddress: string | null; toAddress: string | null }): string {

@@ -3,9 +3,9 @@
  * same person / company (same conversation, lib/inbox/conversations.ts) is filed the same way in one go.
  * AIRnyc messages (BLOCKED, sealed or on a case) are never filed in bulk: each one is looked at on its own.
  */
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { schema as s, type Tx } from "@/lib/db";
-import { conversationKeySql } from "@/lib/inbox/conversations";
+import { conversationKeySql, conversationWhere } from "@/lib/inbox/conversations";
 import { inboxReviewWhere } from "@/lib/queues";
 
 export async function fileMessage(tx: Tx, id: string, v: { category?: string; jobId?: string; contactId?: string; sameSender?: boolean }): Promise<number> {
@@ -23,7 +23,7 @@ export async function fileMessage(tx: Tx, id: string, v: { category?: string; jo
   const more = await tx
     .update(s.activities)
     .set(set)
-    .where(and(sql`${conversationKeySql} = ${me.key}`, inboxReviewWhere, ne(s.activities.triageStatus, "BLOCKED"), eq(s.activities.sensitive, false), isNull(s.activities.airnycCaseId)))
+    .where(and(conversationWhere(me.key), inboxReviewWhere, ne(s.activities.triageStatus, "BLOCKED"), eq(s.activities.sensitive, false), isNull(s.activities.airnycCaseId)))
     .returning({ id: s.activities.id });
   return 1 + more.length;
 }
