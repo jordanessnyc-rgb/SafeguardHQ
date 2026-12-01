@@ -65,7 +65,16 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
 
   return (
     <>
-      <PageHeader title="People" actions={<Link href="/contacts/new" className={buttonVariants()}>New contact</Link>} />
+      <PageHeader
+        title="People"
+        actions={
+          <>
+            <Link href="/contacts/import" className={buttonVariants({ variant: "outline" })}>Import</Link>
+            <a href="/api/contacts/export" className={buttonVariants({ variant: "outline" })}>Export</a>
+            <Link href="/contacts/new" className={buttonVariants()}>New contact</Link>
+          </>
+        }
+      />
       <FilterForm action="/contacts" className="mb-1">
         <Input type="search" name="q" defaultValue={q} placeholder="Search name, email, phone, or company" aria-label="Search contacts" className="w-full sm:w-72" />
         <NativeSelect name="sort" defaultValue={sort} aria-label="Sort by" className="w-auto">
