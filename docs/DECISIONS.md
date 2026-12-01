@@ -655,3 +655,10 @@ changes worth knowing:
 - **Duplicates are skipped**: a row whose email or phone already belongs to a contact (or to an earlier row of the same file). Phones are normalized to E.164 first. Importing the same file twice adds nothing. Bad emails/phones and empty rows are listed as problems and skipped.
 - A company that isn't in the CRM is created as an organization (matched by name, case-insensitive). Contacts are saved with source MANUAL (there is no IMPORT source value; adding one needs a migration).
 - Office staff (owner + VAs) can export and import, the same people who can already see and add contacts; RLS applies. Up to 2,000 rows / 2 MB per file. Tests: `tests/db/contacts-import.test.ts`.
+
+## 2026-12-01 — Invoices page (owner only, no amounts)
+
+- Requested by Andrea. **Owner tools → Invoices** (`/invoices`) lists every invoice the CRM has from FreshBooks (`invoices_cache`, kept current by the FreshBooks webhooks and the invoice-history job): invoice #, client (linked), job # and address (linked to the job's Proposal & billing tab), FreshBooks status, issued and due dates, **Paid / Partly paid / Not paid**, and how many days late. Tabs: Not paid yet (default), Overdue, Drafts, Paid, All; search by invoice #, job #, client or address. Count tiles: not paid, overdue, drafts, paid in the last 30 days.
+- **No dollar amounts** on the page (asked for explicitly: "just a reference … who hasn't paid … do not include the number"). The loader doesn't return them at all; amounts stay in FreshBooks and on the job's Proposal & billing tab.
+- Read-only: invoices are still created on Delivered and sent from FreshBooks. Owner only, by page guard and by RLS on `invoices_cache` (VAs get an empty list; tested). Letting VAs see this page would need Jordan's OK and an RLS change (migration), since pricing/financial tables are owner-only (CLAUDE.md rule 4).
+- No migration. Tests: `tests/db/invoice-list.test.ts`.
