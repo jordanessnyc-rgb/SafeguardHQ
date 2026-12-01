@@ -11,8 +11,10 @@ import {
   Home,
   Inbox,
   Landmark,
+  LayoutGrid,
   Megaphone,
   MessagesSquare,
+  Receipt,
   Route,
   Sparkles,
   Users,
@@ -34,6 +36,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
     { href: "/schedule", label: "Calendar", icon: CalendarDays },
   ] },
   { label: "Workspaces", items: [
+    { href: "/board", label: "Team board", icon: LayoutGrid },
     { href: "/airnyc", label: "AIRnyc cases", icon: HeartPulse },
     { href: "/bids", label: "Government bids", icon: Gavel },
   ] },
@@ -47,6 +50,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
     { href: "/search", label: "Ask the CRM", icon: Sparkles, aiOnly: true },
   ] },
   { label: "Owner tools", secondary: true, ownerOnly: true, items: [
+    { href: "/invoices", label: "Invoices", icon: Receipt, ownerOnly: true },
     { href: "/reports", label: "Business analytics", icon: BarChart3, ownerOnly: true },
     { href: "/admin", label: "System health", icon: Activity, ownerOnly: true },
   ] },

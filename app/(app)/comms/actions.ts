@@ -5,6 +5,7 @@ import { storageDownloader } from "@/lib/supabase/service";
 import { aiEnabled } from "@/lib/ai/enabled";
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray } from "drizzle-orm";
+import { fileMessage } from "@/lib/inbox/file";
 import { z } from "zod";
 import { adminDb, schema as s } from "@/lib/db";
 import { requireStaff } from "@/lib/auth/session";
@@ -151,6 +152,8 @@ const reviewSchema = z.object({
   category: z.string().optional(),
   jobId: optionalUuid,
   contactId: optionalUuid,
+  // "on" = also file every other message still waiting from the same person / company.
+  sameSender: z.string().optional(),
 });
 
 /** Review queue decision: confirm/override the category and filing. */
@@ -158,18 +161,8 @@ export async function reviewActivity(id: string, _prev: ActionState, form: FormD
   const user = await requireStaff();
   const res = await safeAction(async () => {
     const v = reviewSchema.parse(formObject(form));
-    await user.db((tx) =>
-      tx
-        .update(s.activities)
-        .set({
-          triageStatus: "REVIEWED",
-          ...(v.category ? { triageCategory: v.category } : {}),
-          ...(v.jobId ? { jobId: v.jobId } : {}),
-          ...(v.contactId ? { contactId: v.contactId } : {}),
-        })
-        .where(eq(s.activities.id, id)),
-    );
-    return { ok: true, message: "Filed." };
+    const n = await user.db((tx) => fileMessage(tx, id, { category: v.category, jobId: v.jobId, contactId: v.contactId, sameSender: v.sameSender === "on" }));
+    return { ok: true, message: n > 1 ? `Filed ${n} messages.` : "Filed." };
   });
   revalidatePath("/inbox");
   return res;

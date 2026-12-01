@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
-import { ArrowLeft, ChevronLeft, ChevronRight, ImageOff, MessageSquare, Paperclip, Sparkles } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, ImageOff, MailOpen, MessageSquare, Paperclip, Sparkles, Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
-import { SubmitButton } from "@/components/forms";
+import { ActionForm, SubmitButton } from "@/components/forms";
+import { Textarea } from "@/components/ui/textarea";
 import { JobPicker } from "@/components/job-picker";
 import { EmptyState, PageHeader } from "@/components/page-header";
 import { QueueTabs, type MessageBox } from "@/components/review-queue";
@@ -24,14 +25,14 @@ import type { EmailMeta, MailAddress } from "@/lib/mail/meta";
 import { formatPhone } from "@/lib/phone";
 import { inboxReviewWhere, OUTBOX_WAITING, suggestJob } from "@/lib/queues";
 import { cn } from "@/lib/utils";
+import { isStarred, isUnread, markMentionsSeen, setRead, SHOW, showWhere, unseenMention, type Show } from "@/lib/inbox/flags";
+import { TagButtons } from "@/components/inbox/tag-buttons";
+import { markAllReadAction, markUnreadAction, toggleStarAction } from "./flag-actions";
+import { loadMessageSide, tagName } from "@/lib/inbox/side";
+import { conversationKeySql, domainLabel, groupConversations } from "@/lib/inbox/conversations";
+import { addMessageNoteAction, addMessageTaskAction, toggleTaskDoneAction } from "./side-actions";
 import { reviewActivity } from "../comms/actions";
-
-import { MentionComposer } from "@/components/team/mention-composer";
-import { MentionText } from "@/components/team/mention-text";
-import { assignmentFor, conversationKey, notesFor, ownerSql, teamMembers, viewWhere, type InboxView } from "@/lib/team/inbox";
-import { addNoteAction, assignConversationAction } from "./team-actions";
-import { AssignForm } from "./assign-form";
-import { ContactPanel, UnknownSenderPanel } from "@/components/team/contact-panel";
+import { assignmentFor, keySql, teamMembers, type InboxView } from "@/lib/team/inbox";
 import { loadContactPanel } from "@/lib/team/contact-panel";
 import { CONV_TABS, filterConversations, listConversations, loadThread, markConversationRead, type ConvTab } from "@/lib/team/conversations";
 import { ConversationsView } from "./conversations-view";
@@ -102,13 +103,13 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const user = await requireStaff();
   const sp = await searchParams;
   const now = new Date();
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  // Team inbox = everything; My inbox = mine; Unassigned = nobody's yet.
-  const view: InboxView = sp.view === "mine" || sp.view === "unassigned" ? sp.view : "team";
-  // Default: conversations (one per person). The classic per-message boxes stay for filing and archives.
-  if (sp.box !== "review" && sp.box !== "inbox" && sp.box !== "sent" && sp.box !== "archived") return conversationsPage(user, { view, q, sp, now });
+  // Default: the chat-style conversation view (one per person / company). The classic per-message boxes
+  // (To file, Inbox, Sent, Archived) stay for filing and archives.
+  if (sp.box !== "review" && sp.box !== "inbox" && sp.box !== "sent" && sp.box !== "archived") return conversationsPage(user, { sp, now });
   const box: MessageBox = sp.box;
-  const me = { id: user.id, email: user.email };
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  // Unread / Read / Starred are personal (lib/inbox/flags.ts).
+  const show: Show = SHOW.find((v) => v === sp.show) ?? "all";
   const search: SQL | undefined = q ? or(ilike(s.activities.subject, `%${q}%`), ilike(s.activities.body, `%${q}%`), ilike(s.activities.fromAddress, `%${q}%`), ilike(s.activities.toAddress, `%${q}%`)) : undefined;
   const notTrashed = sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`;
   const boxWhere: Record<MessageBox, SQL | undefined> = {
@@ -119,14 +120,22 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     outbox: undefined,
     conversations: undefined,
   };
-  // In the Inbox box, My inbox is my history (received + sent) and Team inbox is everyone's combined.
-  const myHistory = and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS"]), isNull(s.activities.archivedAt));
-  const boxFor = (v: InboxView) => (v !== "unassigned" && box === "inbox" ? myHistory : boxWhere[box]);
-  const where = and(boxFor(view), search, viewWhere(view, me));
-  const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail, members, mineCount, unassignedCount } = await user.db(async (tx) => ({
-    members: await teamMembers(tx),
-    mineCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxFor("mine"), viewWhere("mine", me))))[0].n,
-    unassignedCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], viewWhere("unassigned", me))))[0].n,
+  const where = and(boxWhere[box], search, showWhere(show, user.id));
+  // Every box lists one row per conversation (person / company / number). In To file, the row is the
+  // newest waiting message and filing can take the rest from that sender with it.
+  const grouped = true;
+  const conv = grouped
+    ? await user.db(async (tx) =>
+        groupConversations(
+          await tx.select({ id: s.activities.id, key: conversationKeySql, unread: isUnread(user.id) }).from(s.activities).where(where).orderBy(desc(s.activities.occurredAt)).limit(3000),
+          100,
+        ),
+      )
+    : null;
+  const convOf = new Map((conv?.heads ?? []).map((h) => [h.id, h]));
+  const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail, unreadCount, mentionCount } = await user.db(async (tx) => ({
+    unreadCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, isUnread(user.id))))[0].n,
+    mentionCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, unseenMention(user.id))))[0].n,
     items: await tx
       .select({
         id: s.activities.id,
@@ -134,21 +143,26 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         subject: s.activities.subject,
         snippet: sql<string | null>`left(${s.activities.body}, 240)`,
         fromAddress: s.activities.fromAddress,
+        toAddress: s.activities.toAddress,
         fromName: sql<string | null>`${s.activities.raw}->'email'->'from'->>'name'`,
         occurredAt: s.activities.occurredAt,
         triageStatus: s.activities.triageStatus,
         sensitive: s.activities.sensitive,
         attachmentCount: sql<number>`coalesce(jsonb_array_length(${s.activities.attachments}), 0)`.mapWith(Number),
         hasGuess: sql<boolean>`${s.activities.aiClassification} ? 'category'`,
-        owner: ownerSql,
+        direction: s.activities.direction,
+        unread: isUnread(user.id),
+        starred: isStarred(user.id),
+        tagged: unseenMention(user.id),
+        convKey: conversationKeySql,
         contact: { id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName },
       })
       .from(s.activities)
       .leftJoin(s.contacts, eq(s.contacts.id, s.activities.contactId))
-      .where(where)
+      .where(conv ? (conv.heads.length ? inArray(s.activities.id, conv.heads.map((h) => h.id)) : sql`false`) : where)
       .orderBy(desc(s.activities.occurredAt))
       .limit(100),
-    total: (await tx.select({ n: count() }).from(s.activities).where(where))[0].n,
+    total: conv ? conv.total : (await tx.select({ n: count() }).from(s.activities).where(where))[0].n,
     toFile: (await tx.select({ n: count() }).from(s.activities).where(inboxReviewWhere))[0].n,
     lines: await tx.select({ id: s.phoneLines.id, label: s.phoneLines.label, lineKey: s.phoneLines.lineKey }).from(s.phoneLines),
     templates: await tx.select({ key: s.messageTemplates.key, name: s.messageTemplates.name, channel: s.messageTemplates.channel }).from(s.messageTemplates).where(eq(s.messageTemplates.active, true)),
@@ -164,7 +178,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   }));
 
   const BOX_TEXT: Record<MessageBox, { description: string; empty: string; listLabel: string }> = {
-    review: { description: "Messages that still need a person: file each one under a category and a job.", empty: "All caught up — nothing to file.", listLabel: "to file" },
+    review: { description: "Messages that still need a person, grouped by sender: file them under a category and a job, one by one or all from that sender at once.", empty: "All caught up — nothing to file.", listLabel: "to file" },
     inbox: { description: "Every email and text that has come in. Reply, forward, archive or delete from here; your Titan mailbox follows.", empty: "Nothing in the inbox.", listLabel: "in the inbox" },
     sent: { description: "Emails and texts sent from the CRM, plus copies of mail sent from Titan.", empty: "Nothing sent yet.", listLabel: "sent" },
     archived: { description: "Archived mail and texts. Put one back in the inbox if you need it again.", empty: "Nothing archived.", listLabel: "archived" },
@@ -175,7 +189,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const header = (
     <PageHeader
       title="Messages"
-      description={box !== "inbox" || view === "unassigned" ? BOX_TEXT[box].description : view === "mine" ? "Your messages: emails you received and sent, your text conversations, and anything assigned to you." : "Everyone's messages in one place: what the team received and sent."}
+      description={BOX_TEXT[box].description}
       actions={
         <>
           <NewMessageButton {...composeProps} />
@@ -187,31 +201,32 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const searchForm = (
     <form className="flex gap-1 border-b border-border/70 p-2.5" role="search">
       <input type="hidden" name="box" value={box} />
-      {view !== "team" && <input type="hidden" name="view" value={view} />}
+      {show !== "all" && <input type="hidden" name="show" value={show} />}
       <Input name="q" type="search" defaultValue={q} placeholder="Search sender, subject or text" aria-label="Search messages" className="h-8" />
     </form>
   );
-  const viewHref = (v: InboxView) => `/inbox?${new URLSearchParams({ box, ...(v === "team" ? {} : { view: v }), ...(q ? { q } : {}) })}`.replace(/\?$/, "");
-  const viewTabs = (
-    <nav aria-label="Whose messages" className="seg m-2.5 mb-0 flex">
-      {([["team", "Team inbox", null], ["mine", "My inbox", mineCount], ["unassigned", "Unassigned", unassignedCount]] as const).map(([v, label, n]) => (
-        <Link key={v} href={viewHref(v)} aria-current={view === v ? "page" : undefined} className={cn("seg-item flex-1 justify-center text-xs", view === v && "seg-on")}>
+  const showHref = (v: Show) => `/inbox?${new URLSearchParams({ box, ...(v === "all" ? {} : { show: v }), ...(q ? { q } : {}) })}`.replace(/\?$/, "");
+  const showTabs = (
+    <nav aria-label="Show" className="flex min-w-0 flex-wrap gap-1 border-b border-border/70 px-2.5 py-2">
+      {([["all", "All"], ["unread", "Unread"], ["read", "Read"], ["starred", "Starred"], ["unknown", "Not in CRM"], ["mentions", "@ Mentions"]] as const).map(([v, label]) => (
+        <Link key={v} href={showHref(v)} aria-current={show === v ? "page" : undefined} className={cn("chip h-7 shrink-0 gap-1 px-2.5 text-xs whitespace-nowrap", show === v && "chip-on")}>
+          {v === "starred" && <Star className="size-3" />}
           {label}
-          {n ? <span className="ml-1 tabular-nums text-muted-foreground">{n}</span> : null}
+          {v === "unread" && unreadCount > 0 && <span className="rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{unreadCount > 999 ? "999+" : unreadCount}</span>}
+          {v === "mentions" && mentionCount > 0 && <span className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-semibold text-white tabular-nums">{mentionCount}</span>}
         </Link>
       ))}
     </nav>
   );
-  const memberName = (id: string | null) => (id ? members.find((m) => m.id === id)?.name ?? "Someone" : null);
-
+  const SHOW_EMPTY: Record<Show, string> = { all: BOX_TEXT[box].empty, unread: "No unread messages.", read: "Nothing read here yet.", starred: "Star a message to keep it here.", unknown: "Everyone here is already in the CRM.", mentions: "Nobody has tagged you in a note here." };
   if (items.length === 0)
     return (
       <>
         {header}
         <div className="panel overflow-hidden">
-          {viewTabs}
           {searchForm}
-          <EmptyState>{q ? `Nothing matches "${q}".` : view === "mine" ? "Nothing here yet: no emails to or from you, texts you've sent, or conversations assigned to you." : view === "unassigned" ? "Every message here has someone looking after it." : BOX_TEXT[box].empty}</EmptyState>
+          {showTabs}
+          <EmptyState>{q ? `Nothing matches "${q}".` : SHOW_EMPTY[show]}</EmptyState>
         </div>
       </>
     );
@@ -221,11 +236,26 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   // place opens instead, so filing works through the list like archiving in a mail app.
   const requested = typeof sp.id === "string" ? sp.id : null;
   const at = Number(typeof sp.at === "string" ? sp.at : 0) || 0;
-  const found = requested ? items.findIndex((i) => i.id === requested) : 0;
+  let found = requested ? items.findIndex((i) => i.id === requested) : 0;
+  // An older message in a conversation: highlight its conversation in the list and open that message.
+  let openId: string | null = null;
+  if (requested && found < 0 && grouped && /^[0-9a-f-]{36}$/i.test(requested)) {
+    const [r] = await user.db((tx) => tx.select({ key: conversationKeySql }).from(s.activities).where(eq(s.activities.id, requested)));
+    const head = r ? items.findIndex((i) => i.convKey === r.key) : -1;
+    if (head >= 0) {
+      found = head;
+      openId = requested;
+    }
+  }
   const index = found >= 0 ? found : Math.min(Math.max(0, at), items.length - 1);
+  const rowName = (m: (typeof items)[number]) => {
+    const other = m.direction === "OUTBOUND" ? (m.toAddress ?? "").split(",")[0].trim() || null : m.fromAddress;
+    const contactName = m.contact?.id && (m.contact.firstName || m.contact.lastName) ? personName(m.contact) : null;
+    return contactName ?? (m.type === "SMS" || m.direction === "OUTBOUND" ? null : m.fromName) ?? domainLabel(m.convKey) ?? (other?.startsWith("+") ? formatPhone(other) : other) ?? "Unknown";
+  };
   const explicit = Boolean(requested);
   const current = items[index];
-  const base = `/inbox?box=${box}&${view === "team" ? "" : `view=${view}&`}${q ? `q=${encodeURIComponent(q)}&` : ""}`;
+  const base = `/inbox?box=${box}&${show === "all" ? "" : `show=${show}&`}${q ? `q=${encodeURIComponent(q)}&` : ""}`;
   const href = (i: number) => `${base}id=${items[i].id}&at=${i}`;
   const afterGone = items[index + 1] ? href(index + 1) : items[index - 1] ? href(index - 1) : base.replace(/[?&]$/, "");
   const prev = items[index - 1] ? href(index - 1) : null;
@@ -233,21 +263,40 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
 
   const [open] = await user.db((tx) =>
     tx
-      .select({ a: s.activities, contact: { id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName }, jobNumber: s.jobs.jobNumber })
+      .select({
+        a: s.activities,
+        contact: { id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName },
+        jobNumber: s.jobs.jobNumber,
+        flags: { unread: isUnread(user.id), starred: isStarred(user.id), tagged: unseenMention(user.id) },
+      })
       .from(s.activities)
       .leftJoin(s.contacts, eq(s.contacts.id, s.activities.contactId))
       .leftJoin(s.jobs, eq(s.jobs.id, s.activities.jobId))
-      .where(eq(s.activities.id, current.id)),
+      .where(eq(s.activities.id, openId ?? current.id)),
   );
-  const { a, contact, jobNumber } = open;
-  const convKey = conversationKey(a);
-  const protectedMsg = a.sensitive || Boolean(a.airnycCaseId);
-  const team = await user.db(async (tx) => ({
-    assignment: await assignmentFor(tx, convKey),
-    notes: protectedMsg ? [] : await notesFor(tx, convKey),
-    // Client panel: the lead/client behind this message (not for AIRnyc members, whose details are sealed).
-    panel: contact?.id && !protectedMsg ? await loadContactPanel(tx, contact.id, now) : null,
-  }));
+  const { a, contact, jobNumber, flags } = open;
+  // The whole conversation with this person / company, newest first (Inbox, Sent, Archived).
+  const conversation = grouped
+    ? await user.db((tx) =>
+        tx
+          .select({ id: s.activities.id, type: s.activities.type, direction: s.activities.direction, subject: s.activities.subject, snippet: sql<string | null>`left(${s.activities.body}, 160)`, occurredAt: s.activities.occurredAt, sensitive: s.activities.sensitive, unread: isUnread(user.id), archivedAt: s.activities.archivedAt })
+          .from(s.activities)
+          .where(and(sql`${conversationKeySql} = ${current.convKey}`, inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS"]), notTrashed))
+          .orderBy(desc(s.activities.occurredAt))
+          .limit(50),
+      )
+    : [];
+  // Clicking a conversation open marks it read for you (only you); the one shown by default is not.
+  if (explicit) {
+    const unreadIds = [...new Set([...(flags.unread ? [a.id] : []), ...conversation.filter((m) => m.unread).map((m) => m.id)])];
+    if (unreadIds.length) await user.db((tx) => setRead(tx, user.id, unreadIds, true));
+    if (flags.tagged) await user.db((tx) => markMentionsSeen(tx, user.id, [a.id]));
+  }
+  // To file: how many more from the same person / company are waiting (AIRnyc ones are never filed in bulk).
+  const waitingMore = box === "review" && !(a.sensitive || a.airnycCaseId) && !current.convKey.startsWith("m:") ? Math.max(0, (convOf.get(current.id)?.count ?? 1) - 1) : 0;
+  const convName = rowName(current);
+  const side = await user.db((tx) => loadMessageSide(tx, { id: a.id, contactId: a.contactId, jobId: a.jobId }));
+  const sealed = a.sensitive || Boolean(a.airnycCaseId);
   const documents = a.jobId
     ? await user.db((tx) => tx.select({ id: s.documents.id, title: s.documents.title, containsPricing: s.documents.containsPricing }).from(s.documents).where(and(eq(s.documents.jobId, a.jobId!), isNull(s.documents.archivedAt), isNotNull(s.documents.storagePath))))
     : [];
@@ -292,32 +341,34 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
       ).reverse()
     : [];
   const callNumber = counterpart?.startsWith("+") ? counterpart : null;
-  const clientPanel = protectedMsg ? (
-    <p className="text-xs text-muted-foreground">AIRnyc member details stay in the AIRnyc case.</p>
-  ) : team.panel ? (
-    <ContactPanel data={team.panel} members={members} me={user.id} now={now} />
-  ) : (
-    <UnknownSenderPanel name={sms ? null : (meta?.from?.name ?? null)} email={sms ? null : (counterpart ?? null)} phone={sms ? (counterpart ?? null) : null} />
-  );
 
   return (
     <>
       {header}
-      <div className="panel grid overflow-hidden lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[20rem_minmax(0,1fr)_19rem]">
+      <div className="panel grid overflow-hidden lg:grid-cols-[22rem_minmax(0,1fr)]">
         {/* ---------- message list ---------- */}
         <nav aria-label="Messages to file" className={cn("min-w-0 border-r border-border/70 bg-muted/20 lg:block", explicit && "hidden")}>
-          {viewTabs}
           {searchForm}
-          <div className="flex items-center justify-between border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
-            <span>{total > items.length ? `Newest ${items.length} of ${total}` : `${total} ${BOX_TEXT[box].listLabel}`}</span>
+          {showTabs}
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
+            <span>{total > items.length ? `Newest ${items.length} of ${total}` : `${total} ${show === "all" ? BOX_TEXT[box].listLabel : show}`}</span>
+            {items.some((m) => m.unread && m.id !== current.id) && (
+              <form action={markAllReadAction}>
+                {items.filter((m) => m.unread).map((m) => <input key={m.id} type="hidden" name="id" value={m.id} />)}
+                <button type="submit" className="font-medium text-primary hover:underline">Mark all as read</button>
+              </form>
+            )}
             <span className="hidden lg:inline">
               <kbd className="rounded border bg-muted px-1 font-mono">J</kbd> <kbd className="rounded border bg-muted px-1 font-mono">K</kbd> to move
             </span>
           </div>
           <ul className="divide-y divide-border/60 lg:max-h-[calc(100dvh-12rem)] lg:overflow-y-auto">
             {items.map((m, i) => {
-              const name = (m.type === "SMS" ? null : m.fromName) ?? (m.contact?.id ? personName(m.contact) : null) ?? (m.fromAddress?.startsWith("+") ? formatPhone(m.fromAddress) : m.fromAddress) ?? "Unknown";
+              const name = rowName(m);
+              const head = convOf.get(m.id);
               const active = m.id === current.id;
+              const unreadN = active ? 0 : (head?.unread ?? (m.unread ? 1 : 0));
+              const unread = unreadN > 0;
               return (
                 <li key={m.id}>
                   <Link
@@ -330,18 +381,20 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                     <Avatar name={name} className="mt-0.5 size-8 text-xs" />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-baseline gap-2">
-                        <span className="truncate text-sm font-semibold">{name}</span>
-                        <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{listTime(m.occurredAt, now)}</span>
+                        {unread && <span className="size-2 shrink-0 self-center rounded-full bg-primary" aria-label="Unread" />}
+                        <span className={cn("truncate text-sm", unread ? "font-bold" : "font-semibold")}>{name}</span>
+                        {head && head.count > 1 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums" title={`${head.count} messages in this conversation`}>{head.count}</span>}
+                        {m.tagged && !active && <span className="shrink-0 self-center rounded bg-amber-100 px-1 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300" aria-label="You were tagged">@</span>}
+                        {m.starred && <Star className="size-3.5 shrink-0 self-center fill-amber-400 text-amber-500" aria-label="Starred" />}
+                        <span className={cn("ml-auto shrink-0 text-xs tabular-nums", unread ? "font-semibold text-primary" : "text-muted-foreground")}>{listTime(m.occurredAt, now)}</span>
+                        {unreadN > 1 && <span className="shrink-0 self-center rounded bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums" aria-label={`${unreadN} unread`}>{unreadN}</span>}
                       </span>
                       <span className="flex items-center gap-1 text-sm">
                         {m.type === "SMS" && <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" aria-label="Text message" />}
-                        <span className="truncate">{m.sensitive ? "AIRnyc — protected" : m.type === "SMS" ? "Text message" : m.subject || "(no subject)"}</span>
+                        <span className={cn("truncate", unread && "font-semibold")}>{m.sensitive ? "AIRnyc — protected" : m.type === "SMS" ? "Text message" : m.subject || "(no subject)"}</span>
                         {m.attachmentCount > 0 && <Paperclip className="size-3.5 shrink-0 text-muted-foreground" aria-label="Has attachments" />}
                       </span>
                       <span className="line-clamp-2 text-xs text-muted-foreground">{m.sensitive ? "Open to reveal (logged)." : splitQuoted(m.snippet ?? "").main.replace(/\s+/g, " ").trim() || "(no text)"}</span>
-                      {m.owner && (
-                        <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{m.owner === user.id ? "Yours" : `→ ${memberName(m.owner)}`}</span>
-                      )}
                       {(m.hasGuess || m.triageStatus === "BLOCKED") && (
                         <span className="mt-1 flex gap-1">
                           {m.hasGuess && <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">Suggestion ready</Badge>}
@@ -362,6 +415,18 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
             <Link href={base.replace(/[?&]$/, "")} className={cn(buttonVariants({ size: "sm", variant: "ghost" }), "lg:hidden")}>
               <ArrowLeft /> All messages
             </Link>
+            <form action={toggleStarAction.bind(null, a.id)}>
+              <button type="submit" aria-label={flags.starred ? "Unstar" : "Star"} title={flags.starred ? "Unstar" : "Star"} className={buttonVariants({ size: "icon-sm", variant: "ghost" })}>
+                <Star className={cn(flags.starred && "fill-amber-400 text-amber-500")} />
+              </button>
+            </form>
+            {a.direction === "INBOUND" && (
+              <form action={markUnreadAction.bind(null, a.id, base.replace(/[?&]$/, ""))}>
+                <button type="submit" title="Mark as unread" className={cn(buttonVariants({ size: "sm", variant: "ghost" }), "text-xs")}>
+                  <MailOpen /> Mark unread
+                </button>
+              </form>
+            )}
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
               {index + 1} of {items.length}
             </span>
@@ -386,6 +451,33 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
           </div>
 
           <div className="space-y-4 p-4 sm:p-6">
+            {conversation.length > 1 && !sms && (
+              <details open className="group rounded-lg border border-border/70 bg-muted/20">
+                <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium select-none [&::-webkit-details-marker]:hidden">
+                  <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
+                  Conversation <span className="font-normal text-muted-foreground">· {conversation.length >= 50 ? "50+" : conversation.length} messages</span>
+                </summary>
+                <ul className="max-h-60 divide-y divide-border/60 overflow-y-auto border-t border-border/70">
+                  {conversation.map((m) => (
+                    <li key={m.id}>
+                      <Link
+                        href={`${base}id=${m.id}&at=${index}`}
+                        scroll={false}
+                        aria-current={m.id === a.id ? "true" : undefined}
+                        className={cn("flex items-baseline gap-2 px-3 py-1.5 text-sm hover:bg-card", m.id === a.id && "bg-card font-medium shadow-[inset_3px_0_0_var(--color-primary)]")}
+                      >
+                        <span className={cn("w-12 shrink-0 text-xs", m.direction === "OUTBOUND" ? "text-primary" : "text-muted-foreground")}>{m.direction === "OUTBOUND" ? "Sent" : "In"}</span>
+                        <span className={cn("min-w-0 flex-1 truncate", m.unread && m.id !== a.id && "font-semibold")}>
+                          {m.sensitive ? "AIRnyc — protected" : m.type === "SMS" ? `Text: ${(m.snippet ?? "").replace(/\s+/g, " ")}` : m.subject || "(no subject)"}
+                          {m.archivedAt && box !== "archived" && <span className="text-xs font-normal text-muted-foreground"> · archived</span>}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtDate(m.occurredAt, true)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="flex flex-wrap items-start gap-2">
               <h2 className="min-w-0 flex-1 text-xl font-semibold break-words">{a.sensitive ? "AIRnyc — protected" : sms ? "Text message" : a.subject || "(no subject)"}</h2>
               <div className="flex flex-wrap gap-1">
@@ -491,54 +583,6 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
 
             {ai?.error && <p className="text-xs text-destructive">AI error: {ai.error}</p>}
 
-            <section aria-label="Team" className="space-y-3 rounded-lg border border-dashed border-primary/30 bg-primary/[0.03] p-3">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Assigned to</span>
-                <AssignForm action={assignConversationAction.bind(null, a.id)} members={members} current={team.assignment?.assignee ?? ""} />
-                {!team.assignment && current.owner && (
-                  <span className="text-xs text-muted-foreground">
-                    In {current.owner === user.id ? "your" : `${memberName(current.owner)}'s`} inbox because it was sent to {current.owner === user.id ? "you" : "them"}.
-                  </span>
-                )}
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-sm font-semibold">Internal notes</h3>
-                  <span className="text-xs text-muted-foreground">Only your team sees these. Never sent to the client.</span>
-                </div>
-                {protectedMsg ? (
-                  <p className="text-xs text-muted-foreground">Notes are off for AIRnyc messages. Keep member details in the AIRnyc case.</p>
-                ) : (
-                  <>
-                    {team.notes.length > 0 && (
-                      <ol className="space-y-2">
-                        {team.notes.map((n) => (
-                          <li key={n.id} className="flex gap-2">
-                            <Avatar name={memberName(n.authorId) ?? "?"} className="mt-0.5 size-6 text-[10px]" />
-                            <div className="min-w-0 flex-1 rounded-lg bg-card px-3 py-2 text-sm shadow-xs ring-1 ring-black/[0.05] dark:ring-white/10">
-                              <div className="mb-0.5 flex flex-wrap items-baseline gap-x-2 text-xs">
-                                <span className="font-semibold">{memberName(n.authorId)}</span>
-                                <time dateTime={n.createdAt.toISOString()} className="text-muted-foreground">{fmtDate(n.createdAt, true)}</time>
-                              </div>
-                              <MentionText text={n.body ?? ""} members={members} me={user.id} />
-                            </div>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                    <MentionComposer
-                      action={addNoteAction.bind(null, a.id)}
-                      members={members}
-                      me={user.id}
-                      rows={2}
-                      placeholder="Write an internal note… type @ and a name to notify a teammate"
-                      submitLabel="Add note"
-                    />
-                  </>
-                )}
-              </div>
-            </section>
-
             {box !== "review" && (
               <MessageActions
                 activityId={a.id}
@@ -552,6 +596,20 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
             )}
             {box === "review" && (
             <section aria-label="File this message" className="space-y-3 rounded-lg border bg-sidebar/60 p-3">
+              {waitingMore > 0 && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed bg-background px-3 py-2 text-sm">
+                  <span className="text-muted-foreground">
+                    Not client work? File all <b className="text-foreground">{waitingMore + 1}</b> from {convName} as
+                  </span>
+                  {(["VENDOR", "SPAM", "OTHER"] as const).map((c) => (
+                    <FileForm key={c} action={review}>
+                      <input type="hidden" name="category" value={c} />
+                      <input type="hidden" name="sameSender" value="on" />
+                      <SubmitButton size="xs" variant="outline">{titleCase(c)}</SubmitButton>
+                    </FileForm>
+                  ))}
+                </div>
+              )}
               {guess && (
                 <FileForm action={review} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary/25 bg-background p-3">
                   <input type="hidden" name="category" value={guess.category} />
@@ -575,6 +633,12 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                       {guess.summary}
                     </div>
                   </div>
+                  {waitingMore > 0 && (
+                    <label className="flex basis-full items-center gap-2 text-xs text-muted-foreground">
+                      <input type="checkbox" name="sameSender" defaultChecked className="size-3.5 accent-primary" />
+                      Also file the other {waitingMore} waiting from {convName} the same way
+                    </label>
+                  )}
                   <span data-accept>
                     <SubmitButton size="sm">Accept (A)</SubmitButton>
                   </span>
@@ -591,6 +655,12 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                   ))}
                 </NativeSelect>
                 <JobPicker jobs={jobs} defaultJobId={a.jobId} className="w-full sm:w-72" />
+                {waitingMore > 0 && (
+                    <label className="flex basis-full items-center gap-2 text-xs text-muted-foreground">
+                      <input type="checkbox" name="sameSender" defaultChecked className="size-3.5 accent-primary" />
+                      Also file the other {waitingMore} waiting from {convName} the same way
+                    </label>
+                  )}
                 <SubmitButton size="sm" variant={guess ? "outline" : "default"}>
                   File
                 </SubmitButton>
@@ -606,35 +676,132 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
               </p>
             </section>
             )}
-            <section aria-label="Client" className="rounded-lg border p-3 xl:hidden">{clientPanel}</section>
+
+            {/* ---------- internal notes & tasks (team only) ---------- */}
+            <details open={flags.tagged || undefined} className="group rounded-lg border border-border/70 bg-muted/30">
+              <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium select-none [&::-webkit-details-marker]:hidden">
+                <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden />
+                Notes &amp; tasks
+                <span className="font-normal text-muted-foreground">
+                  · {side.notes.length} {side.notes.length === 1 ? "note" : "notes"} · {side.tasks.filter((t) => t.status !== "DONE").length} open {side.tasks.filter((t) => t.status !== "DONE").length === 1 ? "task" : "tasks"}
+                </span>
+                {flags.tagged && <span className="rounded bg-amber-100 px-1.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">you were tagged</span>}
+                <span className="ml-auto text-xs font-normal text-muted-foreground group-open:hidden">Show</span>
+                <span className="ml-auto hidden text-xs font-normal text-muted-foreground group-open:inline">Minimize</span>
+              </summary>
+            <section aria-label="Notes and tasks" className="grid gap-4 border-t border-border/70 p-3 md:grid-cols-2">
+              <div className="min-w-0 space-y-2">
+                <h3 className="text-sm font-semibold">
+                  Internal notes <span className="font-normal text-muted-foreground">· only your team sees these</span>
+                </h3>
+                {sealed ? (
+                  <p className="text-xs text-muted-foreground">AIRnyc message: add notes in the AIRnyc case instead.</p>
+                ) : (
+                  <ActionForm action={addMessageNoteAction.bind(null, a.id)} className="space-y-1.5">
+                    <Textarea id="message-note" name="body" required maxLength={10000} rows={2} placeholder="Add a note for the team… type @ to tag someone" aria-label="Internal note" className="min-h-14 bg-card text-sm" />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <TagButtons target="message-note" people={side.staff.filter((p) => p.id !== user.id).map((p) => ({ id: p.id, tag: tagName(p, side.staff) }))} />
+                      <SubmitButton size="xs">Add note</SubmitButton>
+                    </div>
+                  </ActionForm>
+                )}
+                {side.notes.length > 0 ? (
+                  <ul className="space-y-1.5">
+                    {side.notes.map((n) => (
+                      <li key={n.id} className="rounded-md border border-amber-300/50 bg-amber-50 px-2.5 py-1.5 text-sm dark:border-amber-800/60 dark:bg-amber-950/30">
+                        <p className="break-words whitespace-pre-line">{n.sensitive ? "AIRnyc note (protected)" : n.body}</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {n.authorName ?? "Team"} · {fmtDate(n.at, true)}
+                          {!n.onThis && " · on this contact/job"}
+                          {n.mentions.length > 0 && ` · tagged ${n.mentions.map((id) => (id === user.id ? "you" : (side.staff.find((p) => p.id === id)?.name ?? "someone"))).join(", ")}`}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No notes yet.</p>
+                )}
+              </div>
+
+              <div className="min-w-0 space-y-2">
+                <h3 className="text-sm font-semibold">
+                  Tasks <span className="font-normal text-muted-foreground">· also on the Tasks page</span>
+                </h3>
+                <ActionForm action={addMessageTaskAction.bind(null, a.id)} className="flex flex-wrap items-center gap-1.5">
+                  <Input name="title" required maxLength={300} placeholder="e.g. Call back with availability" aria-label="Task" className="h-8 min-w-0 flex-[1_1_12rem] bg-card text-sm" />
+                  <Input name="dueAt" type="date" aria-label="Due date" className="h-8 w-auto bg-card text-sm" />
+                  <NativeSelect name="assignee" defaultValue={user.id} aria-label="Assign to" className="h-8 w-auto bg-card text-sm">
+                    {side.staff.map((p) => (
+                      <option key={p.id} value={p.id}>{p.id === user.id ? "Me" : p.name}</option>
+                    ))}
+                  </NativeSelect>
+                  <SubmitButton size="xs">Add task</SubmitButton>
+                </ActionForm>
+                {side.tasks.length > 0 ? (
+                  <ul className="divide-y divide-border/60 rounded-md border bg-card">
+                    {side.tasks.map((t) => {
+                      const done = t.status === "DONE";
+                      const late = !done && t.dueAt && t.dueAt < now;
+                      return (
+                        <li key={t.id} className="flex items-center gap-2 px-2.5 py-1.5 text-sm">
+                          <form action={toggleTaskDoneAction.bind(null, t.id, !done)}>
+                            <button type="submit" aria-label={done ? `Reopen ${t.title}` : `Mark ${t.title} done`} className={cn("flex size-4 items-center justify-center rounded border", done ? "border-primary bg-primary text-primary-foreground" : "border-input bg-card hover:border-primary")}>
+                              {done && <span className="text-[10px] leading-none">✓</span>}
+                            </button>
+                          </form>
+                          <span className={cn("min-w-0 flex-1 truncate", done && "text-muted-foreground line-through")}>{t.title}</span>
+                          <span className={cn("shrink-0 text-xs", late ? "font-medium text-destructive" : "text-muted-foreground")}>
+                            {t.assignee === user.id ? "Me" : (t.assigneeName ?? "Unassigned")}
+                            {t.dueAt && ` · ${late ? "overdue " : "due "}${fmtDate(t.dueAt)}`}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-muted-foreground">No tasks yet.</p>
+                )}
+              </div>
+            </section>
+            </details>
           </div>
         </article>
-        <aside aria-label="Client" className="hidden min-w-0 border-l border-border/70 bg-muted/10 p-4 xl:block xl:max-h-[calc(100dvh-10rem)] xl:overflow-y-auto">
-          {clientPanel}
-        </aside>
       </div>
       <InboxKeys prevHref={prev} nextHref={next} />
     </>
   );
 }
 
-/** The default Messages view: one conversation per person, chat thread in the middle, client on the right. */
-async function conversationsPage(
-  user: Awaited<ReturnType<typeof requireStaff>>,
-  { view, q, sp, now }: { view: InboxView; q: string; sp: Awaited<PageProps<"/inbox">["searchParams"]>; now: Date },
-) {
+/** The default Messages view: one conversation per person/company, chat thread in the middle, client on the right. */
+async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>, { sp, now }: { sp: Awaited<PageProps<"/inbox">["searchParams"]>; now: Date }) {
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  const view: InboxView = sp.view === "mine" || sp.view === "unassigned" ? sp.view : "team";
   const tab: ConvTab = CONV_TABS.find((t) => t === sp.tab) ?? "all";
-  const c = typeof sp.c === "string" && /^(c|a|m):/.test(sp.c) ? sp.c.slice(0, 400) : null;
+  const c = typeof sp.c === "string" && /^[cpdem]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
   const data = await user.db(async (tx) => {
     const all = await listConversations(tx, { me: user.id, q });
-    const scoped = filterConversations(all, view, "all");
+    // @ Mentions: conversations with a note that tags me and that I haven't opened since.
+    const tg = await loadTagged(tx, user.id);
+    const taggedKeys = new Set(
+      tg.unseen.length ? (await tx.select({ key: keySql }).from(s.activities).where(inArray(s.activities.id, tg.unseen))).map((r) => r.key) : [],
+    );
     const selected = (c && all.find((r) => r.key === c)) || null;
     const thread = selected ? await loadThread(tx, selected.key) : [];
-    if (selected) await markConversationRead(tx, user.id, [selected.key]);
+    if (selected) {
+      // Opening a conversation reads it for me: here, in the classic boxes, and any @tags in it.
+      const ids = thread.flatMap((i) => (i.kind === "message" ? [i.a.id] : []));
+      await markConversationRead(tx, user.id, [selected.key]);
+      await setRead(tx, user.id, ids, true);
+      await markMentionsSeen(tx, user.id, ids);
+      taggedKeys.delete(selected.key);
+    }
+    const scoped = filterConversations(all, view, "all");
     const protectedConv = thread.some((i) => i.kind === "message" && (i.a.sensitive || i.a.airnycCaseId));
     return {
-      rows: filterConversations(all, view, tab),
-      tabCounts: Object.fromEntries(CONV_TABS.map((t) => [t, t === "unread" ? scoped.reduce((n, r) => n + (r.key === selected?.key ? 0 : r.unread), 0) : filterConversations(all, view, t).length])) as Record<ConvTab, number>,
+      rows: filterConversations(all, view, tab, taggedKeys),
+      tabCounts: Object.fromEntries(
+        CONV_TABS.map((t) => [t, t === "unread" ? scoped.reduce((n, r) => n + (r.key === selected?.key ? 0 : r.unread), 0) : filterConversations(all, view, t, taggedKeys).length]),
+      ) as Record<ConvTab, number>,
       selected,
       thread,
       panel: selected?.contactId && !protectedConv ? await loadContactPanel(tx, selected.contactId, now) : null,
@@ -651,7 +818,7 @@ async function conversationsPage(
   const header = (
     <PageHeader
       title="Messages"
-      description={view === "mine" ? "Your conversations: emails you received and sent, your texts, and anything assigned to you." : view === "unassigned" ? "Conversations nobody is looking after yet." : "Everyone's conversations in one place, one per person."}
+      description={view === "mine" ? "Your conversations: emails you received and sent, your texts, and anything assigned to you." : view === "unassigned" ? "Conversations nobody is looking after yet." : "Everyone's conversations in one place, one per person or company."}
       actions={
         <>
           <NewMessageButton {...composeProps} />

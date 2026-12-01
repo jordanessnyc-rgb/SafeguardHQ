@@ -9,8 +9,9 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { schema as s, type Tx } from "@/lib/db";
 import { col } from "@/lib/db/sql";
 import { keySql, notesFor, ownerSql, type InboxView } from "./inbox";
+import { conversationWhere } from "@/lib/inbox/conversations";
 
-export const CONV_TABS = ["unread", "all", "recent", "starred"] as const;
+export const CONV_TABS = ["unread", "all", "recent", "starred", "unknown", "mentions"] as const;
 export type ConvTab = (typeof CONV_TABS)[number];
 
 export type ConversationRow = {
@@ -49,23 +50,26 @@ export async function listConversations(tx: Tx, opts: { me: string; q?: string }
         ${keySql} as key, ${ownerSql} as owner
       from ${s.activities}
       where ${col(s.activities.type)}::text in ${MESSAGE_TYPES} and ${live} and ${col(s.activities.occurredAt)} > now() - interval '180 days'
+    ), r as (
+      select conversation_key, last_read_at from ${s.conversationReads} where user_id = ${opts.me}
     ), c as (
-      select key, max(occurred_at) as last_at, (array_agg(id order by occurred_at desc))[1] as last_id,
-        (array_agg(owner order by occurred_at desc) filter (where owner is not null))[1] as owner,
-        bool_or(owner = ${opts.me}) as mine, bool_or(owner is not null) as owned
-      from m group by key
+      -- One pass over the messages (unread counted here, not with a sub-search per conversation).
+      select m.key, max(m.occurred_at) as last_at, (array_agg(m.id order by m.occurred_at desc))[1] as last_id,
+        (array_agg(m.owner order by m.occurred_at desc) filter (where m.owner is not null))[1] as owner,
+        bool_or(m.owner = ${opts.me}) as mine, bool_or(m.owner is not null) as owned,
+        count(*) filter (where m.direction = 'INBOUND' and m.occurred_at > coalesce(r.last_read_at, now() - interval '7 days'))::int as unread,
+        r.last_read_at
+      from m left join r on r.conversation_key = m.key
+      group by m.key, r.last_read_at
     )
     select c.key, c.last_at, c.last_id, c.owner, c.mine, c.owned,
       l.type as last_type, l.direction as last_direction, l.subject as last_subject, left(l.body, 200) as snippet, l.sensitive,
       l.contact_id, ct.first_name, ct.last_name,
       case when l.direction = 'INBOUND' then l.from_address else l.to_address end as address,
-      (select count(*) from m where m.key = c.key and m.direction = 'INBOUND'
-         and m.occurred_at > coalesce(r.last_read_at, now() - interval '7 days'))::int as unread,
-      st.created_at is not null as starred, r.last_read_at
+      c.unread, st.created_at is not null as starred, c.last_read_at
     from c
     join m l on l.id = c.last_id
     left join ${s.contacts} ct on ct.id = l.contact_id
-    left join ${s.conversationReads} r on r.user_id = ${opts.me} and r.conversation_key = c.key
     left join ${s.conversationStars} st on st.user_id = ${opts.me} and st.conversation_key = c.key
     ${q ? sql`where (coalesce(ct.first_name, '') || ' ' || coalesce(ct.last_name, '') ilike ${`%${q}%`} or c.key ilike ${`%${q}%`}
                  or exists (select 1 from m m2 where m2.key = c.key and (m2.subject ilike ${`%${q}%`} or m2.body ilike ${`%${q}%`})))` : sql``}
@@ -93,11 +97,16 @@ export async function listConversations(tx: Tx, opts: { me: string; q?: string }
   }));
 }
 
-/** Applies a scope (Team / My / Unassigned) and a tab (Unread / All / Recent / Starred). */
-export function filterConversations(rows: ConversationRow[], view: InboxView, tab: ConvTab): ConversationRow[] {
+/**
+ * Applies a scope (Team / My / Unassigned) and a tab (Unread / All / Recent / Starred / Not in CRM / @ Mentions).
+ * `tagged` = conversations with a note that @tags the viewer and that they haven't opened since.
+ */
+export function filterConversations(rows: ConversationRow[], view: InboxView, tab: ConvTab, tagged: Set<string> = new Set()): ConversationRow[] {
   const scoped = rows.filter((r) => (view === "mine" ? r.mine : view === "unassigned" ? !r.owned : true));
   if (tab === "unread") return scoped.filter((r) => r.unread > 0);
   if (tab === "starred") return scoped.filter((r) => r.starred);
+  if (tab === "unknown") return scoped.filter((r) => !r.contactId);
+  if (tab === "mentions") return scoped.filter((r) => tagged.has(r.key));
   if (tab === "recent") return scoped.filter((r) => r.lastReadAt).sort((a, b) => b.lastReadAt!.getTime() - a.lastReadAt!.getTime()).slice(0, 50);
   return scoped;
 }
@@ -111,10 +120,10 @@ export async function loadThread(tx: Tx, key: string): Promise<ThreadItem[]> {
   const messages = await tx
     .select()
     .from(s.activities)
-    .where(and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS", "CALL"]), sql`${keySql} = ${key}`, sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`))
+    .where(and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS", "CALL"]), conversationWhere(key), sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`))
     .orderBy(asc(s.activities.occurredAt))
     .limit(300);
-  const notes = await notesFor(tx, key);
+  const notes = await notesFor(tx, key, messages.map((m) => m.id));
   const items: ThreadItem[] = [
     ...messages.map((a) => ({ kind: "message" as const, a })),
     ...notes.map((n) => ({ kind: "note" as const, id: n.id, body: n.body, createdAt: n.createdAt, authorId: n.authorId })),

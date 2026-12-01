@@ -20,21 +20,18 @@ import { and, asc, desc, eq, gt, inArray, isNull, ne, sql, type SQL } from "driz
 import { schema as s, type Tx } from "@/lib/db";
 import { col } from "@/lib/db/sql";
 import { mentionedIds, type Member } from "./mentions";
+import { conversationKey as sharedKey, conversationKeySql } from "@/lib/inbox/conversations";
 
 export type InboxView = "team" | "mine" | "unassigned";
 
-type KeyFields = { id: string; contactId: string | null; direction: string | null; fromAddress: string | null; toAddress: string | null };
-/** The other party's address on a message: the sender of inbound mail/texts, the first recipient of outbound. */
-export const counterpartOf = (a: Omit<KeyFields, "id" | "contactId">) =>
-  ((a.direction === "INBOUND" ? a.fromAddress : a.toAddress) ?? "").split(",")[0].trim().toLowerCase() || null;
-export function conversationKey(a: KeyFields): string {
-  if (a.contactId) return `c:${a.contactId}`;
-  const who = counterpartOf(a);
-  return who ? `a:${who}` : `m:${a.id}`;
-}
-/** SQL twin of conversationKey(), for `activities` rows. Keep the two in step. */
-export const keySql = sql<string>`(case when ${col(s.activities.contactId)} is not null then 'c:' || ${col(s.activities.contactId)}::text
-  else coalesce('a:' || nullif(lower(trim(split_part(case when ${col(s.activities.direction)} = 'INBOUND' then ${col(s.activities.fromAddress)} else ${col(s.activities.toAddress)} end, ',', 1))), ''), 'm:' || ${col(s.activities.id)}::text) end)`;
+type KeyFields = { id: string; contactId: string | null; type: string; direction: string | null; fromAddress: string | null; toAddress: string | null };
+/**
+ * One conversation per person or company, the same rule as the rest of Messages (lib/inbox/conversations.ts):
+ * c:<contact> · p:<phone> · d:<company domain> · e:<personal address> · m:<message>.
+ */
+export const conversationKey = (a: KeyFields): string => sharedKey(a);
+/** SQL twin of conversationKey(), for `activities` rows. */
+export const keySql = conversationKeySql;
 
 /**
  * True when the message was addressed to `email` (To or Cc). Uses the parsed headers kept in
@@ -109,11 +106,13 @@ export async function assignConversation(
 }
 
 /** Internal notes on a conversation, oldest first. */
-export async function notesFor(tx: Tx, key: string) {
+export async function notesFor(tx: Tx, key: string, messageIds: string[] = []) {
+  // Notes on the conversation, plus notes added under one of its messages (Notes & tasks).
+  const about = messageIds.length ? sql` or ${s.activities.raw}->>'aboutActivityId' in (${sql.join(messageIds.map((id) => sql`${id}`), sql`, `)})` : sql``;
   return tx
     .select({ id: s.activities.id, body: s.activities.body, createdAt: s.activities.occurredAt, authorId: s.activities.createdBy })
     .from(s.activities)
-    .where(and(eq(s.activities.type, "NOTE"), eq(s.activities.direction, "INTERNAL"), sql`${s.activities.raw}->>'conversationKey' = ${key}`))
+    .where(and(eq(s.activities.type, "NOTE"), eq(s.activities.direction, "INTERNAL"), sql`(${s.activities.raw}->>'conversationKey' = ${key}${about})`))
     .orderBy(asc(s.activities.occurredAt))
     .limit(200);
 }
@@ -146,7 +145,9 @@ export async function addInternalNote(
       propertyId: a.propertyId,
       brand: a.brand,
       triageStatus: "SKIPPED",
-      raw: { internalNote: true, conversationKey: key, onActivityId: a.id, mentions },
+      // aboutActivityId + mentions: the same fields as notes added under a message, so @ Mentions and the
+      // message's Notes & tasks show it too.
+      raw: { internalNote: true, conversationKey: key, onActivityId: a.id, aboutActivityId: a.id, mentions },
     })
     .returning({ id: s.activities.id });
   if (mentions.length) {
