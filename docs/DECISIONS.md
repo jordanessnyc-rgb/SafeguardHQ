@@ -662,3 +662,10 @@ changes worth knowing:
 - **No dollar amounts** on the page (asked for explicitly: "just a reference … who hasn't paid … do not include the number"). The loader doesn't return them at all; amounts stay in FreshBooks and on the job's Proposal & billing tab.
 - Read-only: invoices are still created on Delivered and sent from FreshBooks. Owner only, by page guard and by RLS on `invoices_cache` (VAs get an empty list; tested). Letting VAs see this page would need Jordan's OK and an RLS change (migration), since pricing/financial tables are owner-only (CLAUDE.md rule 4).
 - No migration. Tests: `tests/db/invoice-list.test.ts`.
+
+## 2026-12-01 — Team board (Monday-style to-do list)
+
+- Requested by Andrea ("a workspace like in monday.com where we can ask a to do list"). **Workspaces → Team board** (`/board`). No migration: board items are ordinary `tasks`, so they also show on Tasks, Today and job/contact pages, and system tasks (violations, call next steps, renewals) appear on the board too.
+- Groups: **by Status** (To do / Working on it / Done), **by Person** (one group per office team member + Not assigned), or **by Due date** (Overdue / Today / This week / Later / No due date). Finished items (Done / Not needed) sit in a collapsed last group for 14 days. **Everyone / Mine** filter.
+- Each row is edited in place and saves on change: item name, person, status pill, due date. Rows link to their job and contact. **"Add item"** at the bottom of a group creates a task with that group's status / person / due date, so asking someone to do something is adding it in their group (or picking them in the Person column). New items default to the person adding them.
+- Statuses map to the existing task statuses (OPEN → To do, IN_PROGRESS → Working on it, DONE, CANCELED → Not needed). Custom groups, priority and extra columns like Monday's need new columns, so they wait for the `PRODUCTION_DATABASE_URL` secret. Tests: `tests/db/team-board.test.ts`.
