@@ -11,6 +11,7 @@ import {
   Home,
   Inbox,
   Landmark,
+  LayoutGrid,
   Megaphone,
   Receipt,
   Route,
@@ -33,6 +34,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
     { href: "/schedule", label: "Calendar", icon: CalendarDays },
   ] },
   { label: "Workspaces", items: [
+    { href: "/board", label: "Team board", icon: LayoutGrid },
     { href: "/airnyc", label: "AIRnyc cases", icon: HeartPulse },
     { href: "/bids", label: "Government bids", icon: Gavel },
   ] },
