@@ -714,3 +714,10 @@ changes worth knowing:
 
 - Requested by Andrea: the dashboard's route card becomes a list of today's tasks and calendar events. **Today** card = one list in time order (`lib/dashboard/agenda.ts`): all-day Titan events first, then **Visits** (jobs scheduled today), **Events** (Titan calendar events today, read live with the Calendar page's hidden-calendar setting; a Titan outage only hides them with a note) and **Tasks** (my open tasks due today, with a Done button). "Open calendar" goes to today's day view; when there are 2+ visits a "Plan today's route" link keeps the route page one click away. Tests: `tests/agenda.test.ts`.
 - **Board progress, checkboxes and bulk changes** (2026-12-02, from Andrea's Monday screenshots). Each group ends with a **Summary** row: under every Status column, one bar split by label and sized by how many items have each label (empty in grey; hover for label, % and count). The **board list** shows the same kind of bar for each board, from its first Status column (archived items left out). Rows have **checkboxes** with select-all per group; a bar appears with **Set {Status}…**, **Move to…**, **Delete** and **Clear** for the selected items. Status cells fill the whole cell like Monday. No migration.
+
+## Boards: fill a whole row when adding an item; group colors (2026-12-02)
+
+The "Add item" line at the bottom of each group is now a full table row: Status, Date, Person, Notes etc.
+can be set before pressing Enter/Add, and the item plus those cells are saved in one transaction
+(`addItemAction(boardId, groupId, name, cells)`). Each group's colored bar can be changed from the
+dot next to its name (`recolorGroupAction`, same 8-color palette as status labels).

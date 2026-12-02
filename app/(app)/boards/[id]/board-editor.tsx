@@ -19,6 +19,7 @@ import {
   deleteGroupAction,
   deleteItemAction,
   moveItemAction,
+  recolorGroupAction,
   renameBoardAction,
   renameColumnAction,
   renameGroupAction,
@@ -120,6 +121,60 @@ function Cell({ col, value, members, today, save, addLabel }: { col: Column; val
   return (
     <div className="flex h-full items-center">
       <EditText key={v} value={v} label={col.name} type={col.type === "NUMBER" ? "number" : "text"} onSave={(x) => save(x || null)} className={cn("text-sm", col.type === "NUMBER" && "text-right tabular-nums")} />
+    </div>
+  );
+}
+
+/**
+ * The "Add item" row is a full row of the table: type the item, fill any cells on the same row, then press
+ * Enter (in the item box) or Add. Everything is saved together; the row then clears for the next one.
+ */
+function AddRow({ grid, columns, members, today, groupName, onAdd }: { grid: React.CSSProperties; columns: Column[]; members: Member[]; today: string; groupName: string; onAdd: (name: string, vals: Record<string, string | boolean | null>) => void }) {
+  const [name, setName] = useState("");
+  const [vals, setVals] = useState<Record<string, string | boolean | null>>({});
+  const [round, setRound] = useState(0);
+  const submit = () => {
+    if (!name.trim()) {
+      toast.error("Type the item first.");
+      return;
+    }
+    onAdd(name.trim(), vals);
+    setName("");
+    setVals({});
+    setRound((r) => r + 1);
+  };
+  const started = name.trim() !== "" || Object.values(vals).some((v) => v !== null && v !== "" && v !== false);
+  return (
+    <div role="row" className="grid border-b border-border/60 bg-muted/10" style={grid}>
+      <div role="cell" className="flex items-center justify-center text-muted-foreground">
+        <Plus className="size-4" />
+      </div>
+      <div role="cell" className="flex items-center gap-1 pr-2">
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          placeholder="Add item"
+          aria-label={`Add item to ${groupName}`}
+          className="min-w-0 flex-1 rounded bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus:bg-card focus:ring-1 focus:ring-primary/40"
+        />
+        {started && (
+          <button type="button" onClick={submit} className="shrink-0 rounded bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">
+            Add
+          </button>
+        )}
+      </div>
+      {columns.map((c) => (
+        <div role="cell" key={`${c.id}-${round}`} className="border-l border-border/60">
+          <Cell col={c} value={vals[c.id] ?? null} members={members} today={today} save={(v) => setVals((cur) => ({ ...cur, [c.id]: v }))} addLabel={() => toast("Add the item first, then make a new label in its Status cell.")} />
+        </div>
+      ))}
+      <div role="cell" className="border-l border-border/60" />
     </div>
   );
 }
@@ -235,6 +290,26 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
               <button type="button" onClick={() => setClosed((c) => ({ ...c, [g.id]: !c[g.id] }))} aria-label={isClosed ? "Expand group" : "Collapse group"}>
                 <ChevronDown className={cn("size-4 transition-transform", isClosed && "-rotate-90")} />
               </button>
+              <details className="relative">
+                <summary className="flex size-5 cursor-pointer list-none items-center justify-center rounded hover:bg-muted [&::-webkit-details-marker]:hidden" aria-label={`Change color of ${g.name}`} title="Change color">
+                  <span className="size-3 rounded-full" style={{ background: g.color }} />
+                </summary>
+                <div className="absolute left-0 top-6 z-20 grid w-max grid-cols-4 gap-1.5 rounded-lg border bg-popover p-2 shadow-md">
+                  {LABEL_COLORS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      aria-label={`Color ${c}`}
+                      className={cn("size-6 rounded-full ring-offset-2 hover:ring-2 hover:ring-border", c === g.color && "ring-2 ring-foreground/60")}
+                      style={{ background: c }}
+                      onClick={(e) => {
+                        e.currentTarget.closest("details")?.removeAttribute("open");
+                        call(recolorGroupAction(board.id, g.id, c));
+                      }}
+                    />
+                  ))}
+                </div>
+              </details>
               <div className="w-64 max-w-full font-semibold">
                 <EditText key={g.name} value={g.name} label="Group name" onSave={(v) => call(renameGroupAction(board.id, g.id, v))} className="text-base" />
               </div>
@@ -305,19 +380,15 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                       </div>
                     </div>
                   ))}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const input = e.currentTarget.elements.namedItem("name") as HTMLInputElement;
-                      if (!input.value.trim()) return;
-                      call(addItemAction(board.id, g.id, input.value.trim()));
-                      input.value = "";
-                    }}
-                    className="flex items-center gap-2 px-3 py-1.5"
-                  >
-                    <Plus className="size-4 text-muted-foreground" />
-                    <input name="name" placeholder="Add item" aria-label={`Add item to ${g.name}`} className="min-w-0 flex-1 bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground" />
-                  </form>
+                  <AddRow
+                    key={`add-${g.id}-${columns.length}`}
+                    grid={grid}
+                    columns={columns}
+                    members={members}
+                    today={today}
+                    groupName={g.name}
+                    onAdd={(n, vals) => call(addItemAction(board.id, g.id, n, vals))}
+                  />
                   {rows.length > 0 && statusCols.length > 0 && (
                     <div role="row" className="grid border-t border-border/60 bg-muted/20" style={grid}>
                       <div />
