@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
@@ -101,4 +101,26 @@ export async function deleteColumnAction(boardId: string, columnId: string): Pro
 export async function addStatusLabelAction(boardId: string, columnId: string, text: string, color: string): Promise<R> {
   const user = await requireStaff();
   return run(() => user.db((tx) => addStatusLabel(tx, id.parse(columnId), name(40).parse(text), z.string().regex(/^#[0-9a-f]{6}$/i).parse(color))), boardId);
+}
+
+// ---- Bulk actions on selected items (checkboxes) ----
+const ids = z.array(z.uuid()).min(1).max(500);
+
+export async function bulkSetCellAction(boardId: string, itemIds: string[], columnId: string, value: string | null): Promise<R> {
+  const user = await requireStaff();
+  return run(
+    () =>
+      user.db(async (tx) => {
+        for (const itemId of ids.parse(itemIds)) await setCell(tx, itemId, id.parse(columnId), value, user.id);
+      }),
+    boardId,
+  );
+}
+export async function bulkMoveAction(boardId: string, itemIds: string[], groupId: string): Promise<R> {
+  const user = await requireStaff();
+  return run(() => user.db((tx) => tx.update(s.boardItems).set({ groupId: id.parse(groupId), updatedAt: new Date() }).where(inArray(s.boardItems.id, ids.parse(itemIds)))), boardId);
+}
+export async function bulkDeleteAction(boardId: string, itemIds: string[]): Promise<R> {
+  const user = await requireStaff();
+  return run(() => user.db((tx) => tx.update(s.boardItems).set({ archivedAt: new Date() }).where(inArray(s.boardItems.id, ids.parse(itemIds)))), boardId);
 }
