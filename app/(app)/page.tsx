@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, count, eq, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { Check, Circle, CircleCheck } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,9 @@ import { loadPipelines } from "@/lib/pipeline/config";
 import { isStale } from "@/lib/pipeline/rules";
 import { nyDate, TZ } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { agendaTime, buildAgenda, type AgendaItem } from "@/lib/dashboard/agenda";
+import { titanCalendarFromEnv } from "@/lib/integrations/titan-calendar";
+import { loadExternal } from "@/lib/schedule/external";
 
 const KIND: Record<NeedsKind, { label: string; className: string }> = {
   approve: { label: "Approve", className: "bg-sidebar-accent text-sidebar-primary" },
@@ -28,7 +31,6 @@ const KIND: Record<NeedsKind, { label: string; className: string }> = {
   bid: { label: "Bid", className: "bg-muted text-foreground" },
 };
 
-const time = (d: Date | null) => (d ? d.toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" }) : "—");
 
 /** How "Needs your attention" is split into boxes on the Today page. */
 const GROUPS: { key: string; title: string; description: string; kinds: NeedsKind[]; ownerOnly?: boolean }[] = [
@@ -67,6 +69,38 @@ function NeedsList({ items }: { items: NeedsItem[] }) {
   );
 }
 
+const AGENDA_KIND = {
+  visit: { label: "Visit", className: "bg-sidebar-accent text-sidebar-primary" },
+  event: { label: "Event", className: "bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200" },
+  task: { label: "Task", className: "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200" },
+} as const;
+
+/** Today's visits, calendar events and my tasks due today, in time order. */
+function AgendaList({ items }: { items: AgendaItem[] }) {
+  if (!items.length) return <p className="text-muted-foreground">Nothing on today&apos;s calendar and no tasks due today.</p>;
+  return (
+    <ul className="divide-y">
+      {items.map((it) => (
+        <li key={it.key} className="flex items-center gap-3 py-2">
+          <span className="w-16 shrink-0 text-xs leading-5 font-medium text-primary tabular-nums">{agendaTime(it.minutes)}</span>
+          <span className={cn("w-12 shrink-0 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold", AGENDA_KIND[it.kind].className)}>{AGENDA_KIND[it.kind].label}</span>
+          <Link href={it.href} className="min-w-0 flex-1 hover:underline">
+            <span className="block truncate font-medium">{it.title}</span>
+            {it.meta && <span className="block truncate text-xs text-muted-foreground">{it.meta}</span>}
+          </Link>
+          {it.taskId && (
+            <form action={setTaskStatus.bind(null, it.taskId, "DONE", "/")}>
+              <Button type="submit" size="sm" variant="ghost" aria-label={`Mark “${it.title}” done`}>
+                <Check /> Done
+              </Button>
+            </form>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function Dashboard() {
   const user = await requireStaff();
   const isOwner = user.role === "OWNER";
@@ -88,9 +122,27 @@ export default async function Dashboard() {
       .leftJoin(s.properties, eq(s.properties.id, s.jobs.propertyId))
       .where(and(isNull(s.jobs.archivedAt), ne(s.jobs.stage, "LOST"), sql`(${s.jobs.scheduledAt} at time zone ${TZ})::date = ${today}::date`))
       .orderBy(s.jobs.scheduledAt);
+    // My tasks due today (New York day), for Today's agenda.
+    const dueToday = await tx
+      .select({ id: s.tasks.id, title: s.tasks.title, dueAt: s.tasks.dueAt, jobId: s.tasks.jobId, jobNumber: s.jobs.jobNumber, first: s.contacts.firstName, last: s.contacts.lastName })
+      .from(s.tasks)
+      .leftJoin(s.jobs, eq(s.jobs.id, s.tasks.jobId))
+      .leftJoin(s.contacts, eq(s.contacts.id, s.tasks.contactId))
+      .where(and(isNull(s.tasks.archivedAt), inArray(s.tasks.status, ["OPEN", "IN_PROGRESS"]), eq(s.tasks.assignee, user.id), sql`(${s.tasks.dueAt} at time zone ${TZ})::date = ${today}::date`))
+      .orderBy(s.tasks.dueAt)
+      .limit(50);
+    const [cal] = await tx.select({ hidden: s.settings.calendarHiddenUrls }).from(s.settings);
     const needs = await buildNeedsYou(tx, { userId: user.id, isOwner });
     const setup = isOwner ? await setupChecklist(tx) : [];
-    return { pipelines, openJobs, openCases, stops, needs, setup };
+    return { pipelines, openJobs, openCases, stops, dueToday, hiddenCalendars: cal?.hidden ?? [], needs, setup };
+  });
+
+  // Titan calendar events for today, read live like the Calendar page (a Titan outage only hides them).
+  const titan = await loadExternal(titanCalendarFromEnv(), [today], d.hiddenCalendars);
+  const agenda = buildAgenda({
+    visits: d.stops.map((st) => ({ ...st, service: label(SERVICE_LABELS, st.serviceCode) })),
+    events: titan.events,
+    tasks: d.dueToday.map((t) => ({ ...t, contactName: [t.first, t.last].filter(Boolean).join(" ") || null })),
   });
 
   const stageInfo = new Map(d.pipelines.flatMap((p) => p.stages.map((st) => [`${p.key}:${st.key}`, st] as const)));
@@ -171,20 +223,15 @@ export default async function Dashboard() {
       <div className="grid gap-4 lg:grid-cols-2">
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>Today&apos;s route</CardTitle>
-              <Link href="/route" className="text-sm font-medium text-primary hover:underline">Open route</Link>
+              <CardTitle>Today</CardTitle>
+              <Link href={`/schedule?view=day&date=${today}`} className="text-sm font-medium text-primary hover:underline">Open calendar</Link>
             </CardHeader>
-            <CardContent className="space-y-2.5 text-sm">
-              {d.stops.length === 0 && <p className="text-muted-foreground">Nothing scheduled today.</p>}
-              {d.stops.map((st) => (
-                <Link key={st.id} href={`/jobs/${st.id}`} className="flex gap-3 rounded-md hover:bg-muted">
-                  <span className="w-16 shrink-0 font-mono text-xs leading-5 font-medium text-primary">{time(st.scheduledAt)}</span>
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium">{st.address ?? "No address"}{st.borough ? ` · ${st.borough}` : ""}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{label(SERVICE_LABELS, st.serviceCode)} · {st.jobNumber}</span>
-                  </span>
-                </Link>
-              ))}
+            <CardContent className="text-sm">
+              <AgendaList items={agenda} />
+              {titan.error && <p className="mt-2 text-xs text-muted-foreground">Calendar events couldn&apos;t load right now ({titan.error}).</p>}
+              {d.stops.length > 1 && (
+                <Link href="/route" className="mt-3 inline-block text-xs font-medium text-primary hover:underline">Plan today&apos;s route ({d.stops.length} stops)</Link>
+              )}
             </CardContent>
           </Card>
 

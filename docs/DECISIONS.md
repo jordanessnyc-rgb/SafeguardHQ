@@ -702,3 +702,7 @@ changes worth knowing:
 - **Speed.** Measured on a 40,000-message test mailbox:
   - **Migration 0038 `rls_initplan`** rewrites every public RLS policy so `is_staff()` / `is_owner()` / `current_app_role()` / `auth.uid()` are wrapped in `(select …)` and run once per query instead of once per row (Supabase's documented fix). Same conditions, so the same access; `tests/db/rls-initplan.test.ts` checks no bare call is left and that VA / owner / sub access still behaves. Opening a conversation: 2.9 s → 0.04 s; it speeds up every list in the CRM.
   - The conversation list groups on cheap columns first and works out "whose conversation" only from its assignment and its **3 newest messages** (was: every message). 3.7 s → 0.4 s. So My inbox counts a conversation as yours when it's assigned to you or one of its 3 latest messages is yours.
+
+## 2026-12-02 — Today page: "Today" agenda instead of "Today's route"
+
+- Requested by Andrea: the dashboard's route card becomes a list of today's tasks and calendar events. **Today** card = one list in time order (`lib/dashboard/agenda.ts`): all-day Titan events first, then **Visits** (jobs scheduled today), **Events** (Titan calendar events today, read live with the Calendar page's hidden-calendar setting; a Titan outage only hides them with a note) and **Tasks** (my open tasks due today, with a Done button). "Open calendar" goes to today's day view; when there are 2+ visits a "Plan today's route" link keeps the route page one click away. Tests: `tests/agenda.test.ts`.
