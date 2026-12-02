@@ -52,9 +52,17 @@ export async function archiveBoardAction(boardId: string) {
   redirect("/boards");
 }
 
-export async function addItemAction(boardId: string, groupId: string, value: string): Promise<R> {
+/** "Add item" row: the item and, in the same step, whatever cells were filled in on that row. */
+export async function addItemAction(boardId: string, groupId: string, value: string, cells: Record<string, string | boolean | null> = {}): Promise<R> {
   const user = await requireStaff();
-  return run(() => user.db((tx) => addItem(tx, id.parse(groupId), name(300).parse(value))), boardId);
+  return run(
+    () =>
+      user.db(async (tx) => {
+        const item = await addItem(tx, id.parse(groupId), name(300).parse(value));
+        for (const [columnId, v] of Object.entries(cells)) if (v !== null && v !== "" && v !== false) await setCell(tx, item.id, id.parse(columnId), v, user.id);
+      }),
+    boardId,
+  );
 }
 export async function renameItemAction(boardId: string, itemId: string, value: string): Promise<R> {
   const user = await requireStaff();
@@ -80,6 +88,10 @@ export async function addGroupAction(boardId: string, value: string): Promise<R>
 export async function renameGroupAction(boardId: string, groupId: string, value: string): Promise<R> {
   const user = await requireStaff();
   return run(() => user.db((tx) => tx.update(s.boardGroups).set({ name: name(120).parse(value) }).where(eq(s.boardGroups.id, id.parse(groupId)))), boardId);
+}
+export async function recolorGroupAction(boardId: string, groupId: string, color: string): Promise<R> {
+  const user = await requireStaff();
+  return run(() => user.db((tx) => tx.update(s.boardGroups).set({ color: z.string().regex(/^#[0-9a-f]{6}$/i).parse(color) }).where(eq(s.boardGroups.id, id.parse(groupId)))), boardId);
 }
 export async function deleteGroupAction(boardId: string, groupId: string): Promise<R> {
   const user = await requireStaff();
