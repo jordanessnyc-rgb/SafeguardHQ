@@ -12,6 +12,9 @@ import {
   addItemAction,
   addStatusLabelAction,
   archiveBoardAction,
+  bulkDeleteAction,
+  bulkMoveAction,
+  bulkSetCellAction,
   deleteColumnAction,
   deleteGroupAction,
   deleteItemAction,
@@ -54,8 +57,8 @@ function Cell({ col, value, members, today, save, addLabel }: { col: Column; val
     const labels: StatusLabel[] = col.settings.labels ?? [];
     const cur = labels.find((l) => l.id === value);
     return (
-      <label className="relative flex h-full min-h-9">
-        <span className="pointer-events-none absolute inset-0.5 flex items-center justify-center rounded px-1 text-center text-xs font-medium text-white" style={{ background: cur?.color ?? "#c4c4c4" }}>
+      <label className="relative flex h-full min-h-10">
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center px-1 text-center text-xs font-medium text-white" style={{ background: cur?.color ?? "#c4c4c4" }}>
           {cur?.label ?? ""}
         </span>
         <select
@@ -121,19 +124,52 @@ function Cell({ col, value, members, today, save, addLabel }: { col: Column; val
   );
 }
 
+/**
+ * Monday-style summary under a Status column: one bar split by label, sized by how many items have each
+ * label (empty cells in grey). Hover a piece for the label, % and count.
+ */
+function StatusSummary({ col, values }: { col: Column; values: unknown[] }) {
+  const labels: StatusLabel[] = col.settings.labels ?? [];
+  if (!values.length) return null;
+  const parts = [...labels.map((l) => ({ key: l.id, label: l.label, color: l.color, n: values.filter((v) => v === l.id).length })), { key: "_", label: "Empty", color: "#c4c4c4", n: values.filter((v) => !labels.some((l) => l.id === v)).length }].filter((p) => p.n > 0);
+  const total = values.length;
+  return (
+    <div className="flex h-full items-center px-1.5 py-2" aria-label={parts.map((p) => `${p.label} ${Math.round((p.n / total) * 100)}%`).join(", ")}>
+      <div className="flex h-5 w-full overflow-hidden rounded-sm">
+        {parts.map((p) => (
+          <div key={p.key} title={`${p.label}: ${Math.round((p.n / total) * 100)}% (${p.n} of ${total})`} style={{ background: p.color, width: `${(p.n / total) * 100}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function BoardEditor({ data, members, today }: { data: LoadedBoard; members: Member[]; today: string }) {
   const { board, groups, columns, items, cells } = data;
   const [pending, start] = useTransition();
   const [q, setQ] = useState("");
   const [closed, setClosed] = useState<Record<string, boolean>>(() => Object.fromEntries(groups.map((g) => [g.id, g.collapsed])));
   const [newCol, setNewCol] = useState({ name: "", type: "TEXT", open: false });
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const toggle = (ids: string[], on: boolean) =>
+    setPicked((cur) => {
+      const next = new Set(cur);
+      for (const x of ids) if (on) next.add(x);
+      else next.delete(x);
+      return next;
+    });
+  const bulk = (p: Promise<{ error?: string }>, ok: string) => {
+    call(p, ok);
+    setPicked(new Set());
+  };
+  const statusCols = columns.filter((c) => c.type === "STATUS");
   const call = (p: Promise<{ error?: string }>, ok?: string) =>
     start(async () => {
       const r = await p;
       if (r.error) toast.error(r.error);
       else if (ok) toast.success(ok);
     });
-  const grid = { gridTemplateColumns: `minmax(14rem, 1fr) ${columns.map((c) => (c.type === "CHECKBOX" ? "5.5rem" : c.type === "TEXT" || c.type === "LINK" ? "11rem" : "9rem")).join(" ")} 2.5rem` };
+  const grid = { gridTemplateColumns: `2.25rem minmax(14rem, 1fr) ${columns.map((c) => (c.type === "CHECKBOX" ? "5.5rem" : c.type === "TEXT" || c.type === "LINK" ? "11rem" : "9rem")).join(" ")} 2.5rem` };
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
     if (!needle) return items;
@@ -216,7 +252,10 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
               <div className="overflow-x-auto rounded-lg border border-border/70 bg-card" style={{ boxShadow: `inset 4px 0 0 ${g.color}` }}>
                 <div role="table" className="min-w-max text-sm">
                   <div role="row" className="grid border-b text-xs font-medium text-muted-foreground" style={grid}>
-                    <div role="columnheader" className="px-4 py-1.5">Item</div>
+                    <div role="columnheader" className="flex items-center justify-center">
+                      <input type="checkbox" aria-label={`Select all in ${g.name}`} className="size-3.5 accent-primary" checked={rows.length > 0 && rows.every((r) => picked.has(r.id))} onChange={(e) => toggle(rows.map((r) => r.id), e.target.checked)} />
+                    </div>
+                    <div role="columnheader" className="py-1.5 pl-2">Item</div>
                     {columns.map((c) => (
                       <div role="columnheader" key={c.id} className="group/col flex items-center border-l border-border/60 px-1">
                         <EditText key={c.name} value={c.name} label="Column name" onSave={(v) => call(renameColumnAction(board.id, c.id, v))} className="text-center text-xs font-medium" />
@@ -228,8 +267,11 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                     <div />
                   </div>
                   {rows.map((it) => (
-                    <div role="row" key={it.id} className="group/row grid border-b border-border/60 last:border-b-0" style={grid}>
-                      <div role="cell" className="flex items-center px-2.5">
+                    <div role="row" key={it.id} className={cn("group/row grid border-b border-border/60", picked.has(it.id) && "bg-primary/5")} style={grid}>
+                      <div role="cell" className="flex items-center justify-center">
+                        <input type="checkbox" aria-label={`Select ${it.name}`} className="size-3.5 accent-primary" checked={picked.has(it.id)} onChange={(e) => toggle([it.id], e.target.checked)} />
+                      </div>
+                      <div role="cell" className="flex items-center pr-2.5">
                         <EditText key={it.name} value={it.name} label="Item" onSave={(v) => call(renameItemAction(board.id, it.id, v))} />
                       </div>
                       {columns.map((c) => (
@@ -276,6 +318,18 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                     <Plus className="size-4 text-muted-foreground" />
                     <input name="name" placeholder="Add item" aria-label={`Add item to ${g.name}`} className="min-w-0 flex-1 bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground" />
                   </form>
+                  {rows.length > 0 && statusCols.length > 0 && (
+                    <div role="row" className="grid border-t border-border/60 bg-muted/20" style={grid}>
+                      <div />
+                      <div className="flex items-center px-2 text-xs text-muted-foreground">Summary</div>
+                      {columns.map((c) => (
+                        <div key={c.id} className="border-l border-border/60">
+                          {c.type === "STATUS" && <StatusSummary col={c} values={rows.map((r) => cells[r.id]?.[c.id])} />}
+                        </div>
+                      ))}
+                      <div />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -283,6 +337,27 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
         );
       })}
       {groups.length === 0 && <p className="text-sm text-muted-foreground">No groups yet. Click New group to start.</p>}
+
+      {picked.size > 0 && (
+        <div role="toolbar" aria-label="Selected items" className="sticky bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-30 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-xl bg-popover px-3 py-2 text-sm shadow-pop ring-1 ring-black/[0.08]">
+          <span className="font-semibold">{picked.size} selected</span>
+          {statusCols.map((c) => (
+            <select key={c.id} defaultValue="" aria-label={`Set ${c.name}`} onChange={(e) => e.target.value && bulk(bulkSetCellAction(board.id, [...picked], c.id, e.target.value === "_clear" ? null : e.target.value), `${c.name} updated`)} className="h-8 rounded-lg border bg-card px-2">
+              <option value="">Set {c.name}…</option>
+              {(c.settings.labels ?? []).map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
+              <option value="_clear">(clear)</option>
+            </select>
+          ))}
+          <select defaultValue="" aria-label="Move to group" onChange={(e) => e.target.value && bulk(bulkMoveAction(board.id, [...picked], e.target.value), "Moved")} className="h-8 rounded-lg border bg-card px-2">
+            <option value="">Move to…</option>
+            {groups.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          </select>
+          <button type="button" onClick={() => window.confirm(`Delete ${picked.size} items?`) && bulk(bulkDeleteAction(board.id, [...picked]), "Deleted")} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-destructive hover:bg-muted">
+            <Trash2 className="size-4" /> Delete
+          </button>
+          <button type="button" onClick={() => setPicked(new Set())} className="h-8 rounded-lg px-2 text-muted-foreground hover:bg-muted">Clear</button>
+        </div>
+      )}
     </div>
   );
 }

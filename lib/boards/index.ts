@@ -74,12 +74,43 @@ export const TEMPLATES: Template[] = [
   },
 ];
 
+export type BoardProgress = { label: string; color: string; n: number }[];
+
+/** The board list, each with a progress bar from its first Status column (label counts; empty in grey). */
 export async function listBoards(tx: Tx) {
-  return tx
+  const boards = await tx
     .select({ id: s.boards.id, name: s.boards.name, ownerOnly: s.boards.ownerOnly })
     .from(s.boards)
     .where(isNull(s.boards.archivedAt))
     .orderBy(asc(s.boards.position), asc(s.boards.createdAt));
+  if (!boards.length) return [];
+  const ids = boards.map((b) => b.id);
+  const statusCols = await tx
+    .select({ id: s.boardColumns.id, boardId: s.boardColumns.boardId, settings: s.boardColumns.settings })
+    .from(s.boardColumns)
+    .where(and(inArray(s.boardColumns.boardId, ids), eq(s.boardColumns.type, "STATUS")))
+    .orderBy(asc(s.boardColumns.position), asc(s.boardColumns.createdAt));
+  const firstCol = new Map<string, (typeof statusCols)[number]>();
+  for (const c of statusCols) if (!firstCol.has(c.boardId)) firstCol.set(c.boardId, c);
+  const items = await tx
+    .select({ id: s.boardItems.id, boardId: s.boardItems.boardId })
+    .from(s.boardItems)
+    .where(and(inArray(s.boardItems.boardId, ids), isNull(s.boardItems.archivedAt)));
+  const colIds = [...firstCol.values()].map((c) => c.id);
+  const values = colIds.length && items.length
+    ? await tx.select({ itemId: s.boardItemValues.itemId, columnId: s.boardItemValues.columnId, value: s.boardItemValues.value }).from(s.boardItemValues).where(inArray(s.boardItemValues.columnId, colIds))
+    : [];
+  return boards.map((b) => {
+    const col = firstCol.get(b.id);
+    const total = items.filter((i) => i.boardId === b.id).length;
+    if (!col || !total) return { ...b, progress: [] as BoardProgress };
+    const live = new Set(items.filter((i) => i.boardId === b.id).map((i) => i.id)); // archived items don't count
+    const vals = values.filter((v) => v.columnId === col.id && live.has(v.itemId)).map((v) => v.value);
+    const progress: BoardProgress = (col.settings.labels ?? []).map((l) => ({ label: l.label, color: l.color, n: vals.filter((v) => v === l.id).length }));
+    const labelled = progress.reduce((n, p) => n + p.n, 0);
+    progress.push({ label: "Empty", color: "#c4c4c4", n: Math.max(0, total - labelled) });
+    return { ...b, progress: progress.filter((p) => p.n > 0) };
+  });
 }
 
 export async function createBoard(tx: Tx, input: { name: string; templateKey: string; ownerOnly: boolean }) {

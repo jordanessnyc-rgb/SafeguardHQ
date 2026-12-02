@@ -76,3 +76,32 @@ describe.skipIf(!hasTestDb)("boards", () => {
     expect((await owner.as((tx) => listBoards(tx))).map((b) => b.name)).toContain("Pricing");
   });
 });
+
+describe.skipIf(!hasTestDb)("board progress in the list", () => {
+  let t: TestDb;
+  let va: TestUser;
+  beforeAll(async () => {
+    t = await setupTestDb();
+    va = await createUser(t, "VA");
+  });
+  afterAll(async () => t?.close());
+
+  it("counts the first Status column's labels, empties in grey, archived items left out", async () => {
+    const b = await va.as((tx) => createBoard(tx, { name: "Progress", templateKey: "todo", ownerOnly: false }));
+    const l = await va.as((tx) => loadBoard(tx, b.id));
+    const status = l!.columns.find((c) => c.name === "Status")!;
+    const priority = l!.columns.find((c) => c.name === "Priority")!;
+    const [notStarted, working] = status.settings.labels!;
+    const a = await va.as((tx) => addItem(tx, l!.groups[0].id, "a"));
+    const b2 = await va.as((tx) => addItem(tx, l!.groups[0].id, "b"));
+    await va.as((tx) => addItem(tx, l!.groups[0].id, "c")); // empty
+    const gone = await va.as((tx) => addItem(tx, l!.groups[0].id, "gone"));
+    await va.as((tx) => setCell(tx, a.id, status.id, working.id, va.id));
+    await va.as((tx) => setCell(tx, b2.id, status.id, notStarted.id, va.id));
+    await va.as((tx) => setCell(tx, a.id, priority.id, priority.settings.labels![2].id, va.id)); // second status column: ignored
+    await va.as((tx) => setCell(tx, gone.id, status.id, working.id, va.id));
+    await t.db.update(s.boardItems).set({ archivedAt: new Date() }).where(eq(s.boardItems.id, gone.id));
+    const [row] = (await va.as((tx) => listBoards(tx))).filter((x) => x.id === b.id);
+    expect(row.progress.map((p) => [p.label, p.n])).toEqual([["Not started", 1], ["Working on it", 1], ["Empty", 1]]);
+  });
+});
