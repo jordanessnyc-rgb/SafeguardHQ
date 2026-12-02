@@ -1336,3 +1336,80 @@ export const conversationStars = pgTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.conversationKey] })],
 );
+
+// ---------------------------------------------------------------------------
+// Boards (Workspaces → Boards): Monday-style boards the team builds themselves.
+// A board has groups (colored sections), columns (typed: text, status, person…) and items (rows);
+// each cell is a board_item_values row. Owner-only boards are hidden from VAs in RLS (0040).
+// ---------------------------------------------------------------------------
+
+export const boardColumnTypeEnum = pgEnum("board_column_type", ["TEXT", "STATUS", "PERSON", "DATE", "NUMBER", "CHECKBOX", "LINK"]);
+
+export const boards = pgTable(
+  "boards",
+  {
+    ...baseColumns(),
+    name: text("name").notNull(),
+    description: text("description"),
+    // Only the owner can see an owner-only board (e.g. anything with prices).
+    ownerOnly: boolean("owner_only").notNull().default(false),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [index("boards_position_idx").on(t.position)],
+);
+
+export const boardGroups = pgTable(
+  "board_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    boardId: uuid("board_id").notNull().references(() => boards.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#579bfc"),
+    position: integer("position").notNull().default(0),
+    collapsed: boolean("collapsed").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("board_groups_board_idx").on(t.boardId, t.position)],
+);
+
+export type StatusLabel = { id: string; label: string; color: string };
+
+export const boardColumns = pgTable(
+  "board_columns",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    boardId: uuid("board_id").notNull().references(() => boards.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    type: boardColumnTypeEnum("type").notNull(),
+    // STATUS: { labels: StatusLabel[] }
+    settings: jsonb("settings").$type<{ labels?: StatusLabel[] }>().notNull().default({}),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("board_columns_board_idx").on(t.boardId, t.position)],
+);
+
+export const boardItems = pgTable(
+  "board_items",
+  {
+    ...baseColumns(),
+    boardId: uuid("board_id").notNull().references(() => boards.id, { onDelete: "cascade" }),
+    groupId: uuid("group_id").notNull().references(() => boardGroups.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    position: integer("position").notNull().default(0),
+  },
+  (t) => [index("board_items_group_idx").on(t.groupId, t.position), index("board_items_board_idx").on(t.boardId)],
+);
+
+export const boardItemValues = pgTable(
+  "board_item_values",
+  {
+    itemId: uuid("item_id").notNull().references(() => boardItems.id, { onDelete: "cascade" }),
+    columnId: uuid("column_id").notNull().references(() => boardColumns.id, { onDelete: "cascade" }),
+    // TEXT/LINK: string · STATUS: label id · PERSON: user id · DATE: "YYYY-MM-DD" · NUMBER: number · CHECKBOX: boolean
+    value: jsonb("value"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: uuid("updated_by").references(() => profiles.userId, { onDelete: "set null" }),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.columnId] }), index("board_item_values_column_idx").on(t.columnId)],
+);

@@ -274,6 +274,20 @@
       "when": 1796155336486,
       "tag": "0038_rls_initplan",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796157278856,
+      "tag": "0039_boards",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796157283533,
+      "tag": "0040_boards_rls",
+      "breakpoints": true
     }
   ]
 }
