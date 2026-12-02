@@ -288,6 +288,13 @@
       "when": 1796157283533,
       "tag": "0040_boards_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796244095317,
+      "tag": "0041_board_subitems",
+      "breakpoints": true
     }
   ]
 }

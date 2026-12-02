@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { ChevronDown, ExternalLink, MoreHorizontal, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, MoreHorizontal, Plus, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { StatusLabel } from "@/db/schema";
 import type { LoadedBoard } from "@/lib/boards";
@@ -11,6 +11,7 @@ import {
   addGroupAction,
   addItemAction,
   addStatusLabelAction,
+  addSubitemAction,
   archiveBoardAction,
   bulkDeleteAction,
   bulkMoveAction,
@@ -129,13 +130,13 @@ function Cell({ col, value, members, today, save, addLabel }: { col: Column; val
  * The "Add item" row is a full row of the table: type the item, fill any cells on the same row, then press
  * Enter (in the item box) or Add. Everything is saved together; the row then clears for the next one.
  */
-function AddRow({ grid, columns, members, today, groupName, onAdd }: { grid: React.CSSProperties; columns: Column[]; members: Member[]; today: string; groupName: string; onAdd: (name: string, vals: Record<string, string | boolean | null>) => void }) {
+function AddRow({ grid, columns, members, today, groupName, onAdd, sub }: { grid: React.CSSProperties; columns: Column[]; members: Member[]; today: string; groupName: string; onAdd: (name: string, vals: Record<string, string | boolean | null>) => void; sub?: boolean }) {
   const [name, setName] = useState("");
   const [vals, setVals] = useState<Record<string, string | boolean | null>>({});
   const [round, setRound] = useState(0);
   const submit = () => {
     if (!name.trim()) {
-      toast.error("Type the item first.");
+      toast.error(sub ? "Type the subitem first." : "Type the item first.");
       return;
     }
     onAdd(name.trim(), vals);
@@ -145,11 +146,11 @@ function AddRow({ grid, columns, members, today, groupName, onAdd }: { grid: Rea
   };
   const started = name.trim() !== "" || Object.values(vals).some((v) => v !== null && v !== "" && v !== false);
   return (
-    <div role="row" className="grid border-b border-border/60 bg-muted/10" style={grid}>
+    <div role="row" className={cn("grid border-b border-border/60", sub ? "bg-muted/30" : "bg-muted/10")} style={grid}>
       <div role="cell" className="flex items-center justify-center text-muted-foreground">
         <Plus className="size-4" />
       </div>
-      <div role="cell" className="flex items-center gap-1 pr-2">
+      <div role="cell" className={cn("flex items-center gap-1 pr-2", sub && "pl-6")}>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -159,8 +160,8 @@ function AddRow({ grid, columns, members, today, groupName, onAdd }: { grid: Rea
               submit();
             }
           }}
-          placeholder="Add item"
-          aria-label={`Add item to ${groupName}`}
+          placeholder={sub ? "Add subitem" : "Add item"}
+          aria-label={sub ? `Add subitem to ${groupName}` : `Add item to ${groupName}`}
           className="min-w-0 flex-1 rounded bg-transparent px-1.5 py-1 text-sm outline-none placeholder:text-muted-foreground focus:bg-card focus:ring-1 focus:ring-primary/40"
         />
         {started && (
@@ -225,11 +226,23 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
       else if (ok) toast.success(ok);
     });
   const grid = { gridTemplateColumns: `2.25rem minmax(14rem, 1fr) ${columns.map((c) => (c.type === "CHECKBOX" ? "5.5rem" : c.type === "TEXT" || c.type === "LINK" ? "11rem" : "9rem")).join(" ")} 2.5rem` };
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  /** Subitems by their parent item. */
+  const kids = useMemo(() => {
+    const m = new Map<string, typeof items>();
+    for (const i of items) if (i.parentItemId) m.set(i.parentItemId, [...(m.get(i.parentItemId) ?? []), i]);
+    return m;
+  }, [items]);
+  const needle = q.trim().toLowerCase();
+  const matches = (i: (typeof items)[number]) => i.name.toLowerCase().includes(needle) || Object.values(cells[i.id] ?? {}).some((v) => typeof v === "string" && v.toLowerCase().includes(needle));
+  /** Top-level items to show: all, or (searching) those that match or have a matching subitem. */
   const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter((i) => i.name.toLowerCase().includes(needle) || Object.values(cells[i.id] ?? {}).some((v) => typeof v === "string" && v.toLowerCase().includes(needle)));
-  }, [items, cells, q]);
+    const top = items.filter((i) => !i.parentItemId);
+    if (!needle) return top;
+    return top.filter((i) => matches(i) || (kids.get(i.id) ?? []).some(matches));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, cells, needle, kids]);
+  const isOpen = (id: string) => opened[id] ?? (needle !== "" && (kids.get(id) ?? []).some(matches));
 
   return (
     <div className={cn("space-y-5", pending && "cursor-progress")}>
@@ -341,13 +354,30 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                     ))}
                     <div />
                   </div>
-                  {rows.map((it) => (
-                    <div role="row" key={it.id} className={cn("group/row grid border-b border-border/60", picked.has(it.id) && "bg-primary/5")} style={grid}>
+                  {rows.map((it) => {
+                    const renderRow = (it: (typeof items)[number], sub: boolean) => (
+                    <div role="row" key={it.id} className={cn("group/row grid border-b border-border/60", sub && "bg-muted/30", picked.has(it.id) && "bg-primary/5")} style={grid}>
                       <div role="cell" className="flex items-center justify-center">
                         <input type="checkbox" aria-label={`Select ${it.name}`} className="size-3.5 accent-primary" checked={picked.has(it.id)} onChange={(e) => toggle([it.id], e.target.checked)} />
                       </div>
-                      <div role="cell" className="flex items-center pr-2.5">
-                        <EditText key={it.name} value={it.name} label="Item" onSave={(v) => call(renameItemAction(board.id, it.id, v))} />
+                      <div role="cell" className={cn("flex items-center gap-1 pr-2.5", sub && "pl-6")}>
+                        {!sub && (
+                          <button
+                            type="button"
+                            onClick={() => setOpened((o) => ({ ...o, [it.id]: !isOpen(it.id) }))}
+                            aria-label={isOpen(it.id) ? `Hide subitems of ${it.name}` : `Show subitems of ${it.name}`}
+                            aria-expanded={isOpen(it.id)}
+                            title={(kids.get(it.id)?.length ?? 0) ? "Subitems" : "Add subitem"}
+                            className={cn(
+                              "flex h-5 shrink-0 items-center gap-0.5 rounded px-0.5 text-xs text-muted-foreground hover:bg-muted",
+                              !(kids.get(it.id)?.length ?? 0) && !isOpen(it.id) && "opacity-0 group-hover/row:opacity-100 focus:opacity-100",
+                            )}
+                          >
+                            <ChevronRight className={cn("size-3.5 transition-transform", isOpen(it.id) && "rotate-90")} />
+                            {(kids.get(it.id)?.length ?? 0) > 0 && <span className="rounded bg-muted px-1 tabular-nums">{kids.get(it.id)?.length}</span>}
+                          </button>
+                        )}
+                        <EditText key={it.name} value={it.name} label={sub ? "Subitem" : "Item"} onSave={(v) => call(renameItemAction(board.id, it.id, v))} />
                       </div>
                       {columns.map((c) => (
                         <div role="cell" key={c.id} className="border-l border-border/60">
@@ -367,19 +397,40 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                             <MoreHorizontal className="size-4" />
                           </summary>
                           <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl bg-popover p-1 shadow-pop ring-1 ring-black/[0.08]">
-                            {groups.filter((x) => x.id !== g.id).map((x) => (
+                            {!sub && groups.filter((x) => x.id !== g.id).map((x) => (
                               <button key={x.id} type="button" onClick={() => call(moveItemAction(board.id, it.id, x.id), `Moved to ${x.name}`)} className="block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted">
                                 Move to {x.name}
                               </button>
                             ))}
                             <button type="button" onClick={() => call(deleteItemAction(board.id, it.id), "Item deleted")} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-destructive hover:bg-muted">
-                              <Trash2 className="size-4" /> Delete item
+                              <Trash2 className="size-4" /> {sub ? "Delete subitem" : "Delete item"}
                             </button>
                           </div>
                         </details>
                       </div>
                     </div>
-                  ))}
+                    );
+                    return (
+                      <div key={it.id} role="rowgroup">
+                        {renderRow(it, false)}
+                        {isOpen(it.id) && (
+                          <>
+                            {(kids.get(it.id) ?? []).map((k) => renderRow(k, true))}
+                            <AddRow
+                              key={`sub-${it.id}-${columns.length}`}
+                              sub
+                              grid={grid}
+                              columns={columns}
+                              members={members}
+                              today={today}
+                              groupName={it.name}
+                              onAdd={(n, vals) => call(addSubitemAction(board.id, it.id, n, vals))}
+                            />
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
                   <AddRow
                     key={`add-${g.id}-${columns.length}`}
                     grid={grid}
@@ -395,7 +446,7 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                       <div className="flex items-center px-2 text-xs text-muted-foreground">Summary</div>
                       {columns.map((c) => (
                         <div key={c.id} className="border-l border-border/60">
-                          {c.type === "STATUS" && <StatusSummary col={c} values={rows.map((r) => cells[r.id]?.[c.id])} />}
+                          {c.type === "STATUS" && <StatusSummary col={c} values={rows.flatMap((r) => [r, ...(kids.get(r.id) ?? [])]).map((r) => cells[r.id]?.[c.id])} />}
                         </div>
                       ))}
                       <div />

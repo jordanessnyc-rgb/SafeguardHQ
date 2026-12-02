@@ -7,6 +7,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   date,
   foreignKey,
@@ -1395,10 +1396,12 @@ export const boardItems = pgTable(
     ...baseColumns(),
     boardId: uuid("board_id").notNull().references(() => boards.id, { onDelete: "cascade" }),
     groupId: uuid("group_id").notNull().references(() => boardGroups.id, { onDelete: "cascade" }),
+    /** Set on a subitem (a row under another item, e.g. a unit under a building). Same board, same group. */
+    parentItemId: uuid("parent_item_id").references((): AnyPgColumn => boardItems.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     position: integer("position").notNull().default(0),
   },
-  (t) => [index("board_items_group_idx").on(t.groupId, t.position), index("board_items_board_idx").on(t.boardId)],
+  (t) => [index("board_items_group_idx").on(t.groupId, t.position), index("board_items_board_idx").on(t.boardId), index("board_items_parent_idx").on(t.parentItemId)],
 );
 
 export const boardItemValues = pgTable(

@@ -721,3 +721,19 @@ The "Add item" line at the bottom of each group is now a full table row: Status,
 can be set before pressing Enter/Add, and the item plus those cells are saved in one transaction
 (`addItemAction(boardId, groupId, name, cells)`). Each group's colored bar can be changed from the
 dot next to its name (`recolorGroupAction`, same 8-color palette as status labels).
+
+## Boards: subitems and "Import from Monday" (2026-12-02)
+
+- `board_items.parent_item_id` (0041) makes an item a **subitem** of another item on the same board and group
+  (one level only, like Monday's classic subitems). Subitems share the board's columns; moving or deleting an
+  item takes its subitems with it. RLS is unchanged (rows still carry `board_id`).
+- **/boards/import** takes an `ess-boards` JSON bundle (built from Monday's API with the Monday connector, so
+  column types and label colors are exact) or a Monday Excel export (.xlsx; layout assumed: board name in A1,
+  group title row, header row starting "Name", subitems under a "Subitems" header row with the name in
+  column B; types guessed). The .xlsx layout was written from Monday's documented export, not yet checked
+  against a real file.
+- A board whose name is already listed is skipped (importing twice adds nothing). Owner-only boards in a bundle
+  (Invoice Tracker: it has amounts) are imported by the OWNER only, per CLAUDE.md rule 4.
+- Monday column types: status/dropdown → Status (dropdown labels get palette colors), people → Person when every
+  name matches a team member (else Text, nothing lost), timeline/long text/email/phone → Text; file and
+  subtasks columns are not copied (files stay in Monday).

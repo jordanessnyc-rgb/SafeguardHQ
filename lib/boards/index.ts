@@ -195,6 +195,16 @@ export async function addItem(tx: Tx, groupId: string, name: string) {
   return item;
 }
 
+/** A subitem under an item (same board and group), placed last among its siblings. */
+export async function addSubitem(tx: Tx, parentId: string, name: string) {
+  const [p] = await tx.select({ boardId: s.boardItems.boardId, groupId: s.boardItems.groupId, parentItemId: s.boardItems.parentItemId }).from(s.boardItems).where(eq(s.boardItems.id, parentId));
+  if (!p) throw new Error("That item no longer exists.");
+  if (p.parentItemId) throw new Error("Subitems can't have their own subitems.");
+  const [{ pos }] = await tx.select({ pos: max(s.boardItems.position) }).from(s.boardItems).where(eq(s.boardItems.parentItemId, parentId));
+  const [item] = await tx.insert(s.boardItems).values({ boardId: p.boardId, groupId: p.groupId, parentItemId: parentId, name, position: (pos ?? 0) + 1 }).returning();
+  return item;
+}
+
 export async function addGroup(tx: Tx, boardId: string, name: string) {
   const existing = await tx.select({ position: s.boardGroups.position }).from(s.boardGroups).where(eq(s.boardGroups.boardId, boardId));
   const [g] = await tx

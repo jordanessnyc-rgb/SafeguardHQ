@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
 import { safeAction, type ActionState } from "@/lib/actions";
-import { addColumn, addGroup, addItem, addStatusLabel, COLUMN_TYPES, createBoard, setCell } from "@/lib/boards";
+import { addColumn, addGroup, addItem, addStatusLabel, addSubitem, COLUMN_TYPES, createBoard, setCell } from "@/lib/boards";
 
 const id = z.uuid();
 const name = (max = 200) => z.string().trim().min(1, "Give it a name.").max(max);
@@ -70,11 +70,23 @@ export async function renameItemAction(boardId: string, itemId: string, value: s
 }
 export async function moveItemAction(boardId: string, itemId: string, groupId: string): Promise<R> {
   const user = await requireStaff();
-  return run(() => user.db((tx) => tx.update(s.boardItems).set({ groupId: id.parse(groupId), updatedAt: new Date() }).where(eq(s.boardItems.id, id.parse(itemId)))), boardId);
+  return run(() => user.db((tx) => tx.update(s.boardItems).set({ groupId: id.parse(groupId), updatedAt: new Date() }).where(withSubitems([id.parse(itemId)]))), boardId);
 }
 export async function deleteItemAction(boardId: string, itemId: string): Promise<R> {
   const user = await requireStaff();
-  return run(() => user.db((tx) => tx.update(s.boardItems).set({ archivedAt: new Date() }).where(eq(s.boardItems.id, id.parse(itemId)))), boardId);
+  return run(() => user.db((tx) => tx.update(s.boardItems).set({ archivedAt: new Date() }).where(withSubitems([id.parse(itemId)]))), boardId);
+}
+/** "Add subitem" under an item, with whatever cells were filled in on that row. */
+export async function addSubitemAction(boardId: string, parentId: string, value: string, cells: Record<string, string | boolean | null> = {}): Promise<R> {
+  const user = await requireStaff();
+  return run(
+    () =>
+      user.db(async (tx) => {
+        const item = await addSubitem(tx, id.parse(parentId), name(300).parse(value));
+        for (const [columnId, v] of Object.entries(cells)) if (v !== null && v !== "" && v !== false) await setCell(tx, item.id, id.parse(columnId), v, user.id);
+      }),
+    boardId,
+  );
 }
 export async function setCellAction(boardId: string, itemId: string, columnId: string, value: string | boolean | null): Promise<R> {
   const user = await requireStaff();
@@ -117,6 +129,8 @@ export async function addStatusLabelAction(boardId: string, columnId: string, te
 
 // ---- Bulk actions on selected items (checkboxes) ----
 const ids = z.array(z.uuid()).min(1).max(500);
+/** The items and their subitems (a subitem moves and is deleted with its item). */
+const withSubitems = (itemIds: string[]) => or(inArray(s.boardItems.id, itemIds), inArray(s.boardItems.parentItemId, itemIds));
 
 export async function bulkSetCellAction(boardId: string, itemIds: string[], columnId: string, value: string | null): Promise<R> {
   const user = await requireStaff();
@@ -130,9 +144,9 @@ export async function bulkSetCellAction(boardId: string, itemIds: string[], colu
 }
 export async function bulkMoveAction(boardId: string, itemIds: string[], groupId: string): Promise<R> {
   const user = await requireStaff();
-  return run(() => user.db((tx) => tx.update(s.boardItems).set({ groupId: id.parse(groupId), updatedAt: new Date() }).where(inArray(s.boardItems.id, ids.parse(itemIds)))), boardId);
+  return run(() => user.db((tx) => tx.update(s.boardItems).set({ groupId: id.parse(groupId), updatedAt: new Date() }).where(withSubitems(ids.parse(itemIds)))), boardId);
 }
 export async function bulkDeleteAction(boardId: string, itemIds: string[]): Promise<R> {
   const user = await requireStaff();
-  return run(() => user.db((tx) => tx.update(s.boardItems).set({ archivedAt: new Date() }).where(inArray(s.boardItems.id, ids.parse(itemIds)))), boardId);
+  return run(() => user.db((tx) => tx.update(s.boardItems).set({ archivedAt: new Date() }).where(withSubitems(ids.parse(itemIds)))), boardId);
 }
