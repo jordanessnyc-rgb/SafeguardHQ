@@ -737,3 +737,28 @@ dot next to its name (`recolorGroupAction`, same 8-color palette as status label
 - Monday column types: status/dropdown → Status (dropdown labels get palette colors), people → Person when every
   name matches a team member (else Text, nothing lost), timeline/long text/email/phone → Text; file and
   subtasks columns are not copied (files stay in Monday).
+
+## 2026-11-25 — Automation part 1: tags
+
+- **Not in SPEC.** Requested on 2026-11-25 (with Jordan's approval) as the first of three parts of a HubSpot/GoHighLevel-style automation system: (1) tags, (2) a workflow engine with triggers, conditions and steps, (3) the remaining triggers. Each part ships as its own PR.
+- **One shared tag list** (`tags`: name, colour, description) usable on people, companies and jobs, through three link tables (`contact_tags`, `organization_tags`, `job_tags`) rather than one polymorphic table, so each link has a real foreign key and deleting a record or tag cascades. Names are unique ignoring case (`lower(name)` index); typing an existing name in any case reuses that tag.
+- **Who can do what (RLS, migration 0043).** Tags are working labels, not money or member data, so OWNER + VA can see, create, rename, add and remove them, like the other core CRM tables. Deleting a tag (which takes it off every record) is OWNER only. FIELD, SUB and no-role users see no tags. Tested in `tests/db/tags.test.ts`.
+- **Link rows keep `created_at` / `created_by`.** Part 2's "tag added" trigger reads new link rows; removing a tag deletes the row, so there's no history of removals yet (part 2 adds an event if a "tag removed" trigger needs one).
+- **UI.** A tag editor under the header on person, company and job pages (suggests existing tags as you type; a new name creates the tag). People, Companies and the Jobs list get an "Any tag" filter and show each row's tags. Settings → Tags lists every tag with how many people/companies/jobs use it (each count links to the filtered list), and lets staff rename/recolour and the owner delete.
+- **Known flaky test, unrelated:** `tests/db/calendar.test.ts` asserts the calendar text doesn't contain "650" (the test job's price), but the text includes the job's random UUID, so roughly 1 run in 140 fails when the UUID contains "650". Left as is in this PR; worth tightening to "$650"/"650.00" separately.
+
+## 2026-12-03 — Organizing contacts: tags back, contact type, People filters
+
+- **Tags restored.** The tags work from PR #35 had been reverted; it comes back unchanged in behaviour, as
+  migrations 0042 (tables) and 0043 (RLS, with helpers wrapped in `(select …)` per 0038), since 0036/0037 are
+  now other migrations.
+- **Contact type** (Client, Lead, Past client, Partner, Vendor / sub, Other) is new: `contacts.relationship`,
+  null = automatic. The automatic type is worked out in SQL (`lib/contacts/kind.ts`), first match wins: company
+  is a sub/lab → Vendor; referral partner/agency → Partner; won job (signed or later) active in the last 12
+  months → Client; older won job → Past client; open lead/proposal or came in by web form, call, email, mailer
+  or referral → Lead; else Other. Staff can fix it by hand on the contact page; picking "Automatic" clears it.
+  Computed on read, so it never goes stale (no nightly job).
+- **People page:** type tabs with counts, plus filters for tag, company type, brand, source, "no contact in
+  30/90/180 days", "has an open job", "do not contact", and sort. Filters live in the URL so a filtered list can
+  be bookmarked or shared. Saved lists, owners/followers and a duplicate finder are later steps.
+- Tested in `tests/db/contact-kind.test.ts` and `tests/db/tags.test.ts`.
