@@ -753,3 +753,21 @@ Requested by Jordan ("I want everything to be separated: emails and phone system
 - Checked: typecheck, lint, 416 tests (one new: email and phone lists, threads, unread counts and read markers stay
   separate, and pre-split read markers still count), production build, and the changed screens in a browser at desktop
   and phone size against the local test database.
+
+## 2026-12-03 — Unused features switched off (hidden, not deleted)
+
+Jordan: "a lot of the features that we have wouldn't have been used", naming Daily route, Compliance, Campaigns,
+AIRnyc cases, Government bids and the task list.
+
+- **Switched off** in `lib/features.ts`: Daily route, Campaigns, Government bids, the "All tasks" page, and
+  Compliance's menu entry. Off means the page leaves the menu, ⌘K search, "+ New" and Today, and its background jobs
+  stop. The code, the data and the page's address stay; setting the flag back to `true` restores it.
+- **Government bids** also stops its two worker jobs (City Record every 6 h, bid alert emails every 2 min), its rows on
+  Today and its section in the daily digest. System health ignores the two stopped jobs instead of reporting them stalled.
+- **Compliance reminders stay on.** Next-cycle scheduling (LL152, LL126…), licence / COI expiry alerts, and their rows
+  on Today and in the digest are unchanged, and still link to the Compliance page. Only the menu entry is gone. Jordan
+  hasn't said whether he wants these; they are repeat business, so they stay until he says otherwise.
+- **Tasks stay.** Only the "All tasks" list is hidden; Team to-dos shows the same tasks.
+- **AIRnyc stays** (ESS is taking referrals). The SharePoint connection is already built (2026-10-06, Graph mode) and
+  waits on AIRnyc IT granting access; the request to send them is in `docs/RUNBOOK.md`.
+- Nothing is deleted and there is no migration. Tests: `tests/unit/features.test.ts`.

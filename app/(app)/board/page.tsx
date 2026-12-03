@@ -1,3 +1,4 @@
+import { FEATURES } from "@/lib/features";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { requireStaff } from "@/lib/auth/session";
@@ -42,7 +43,7 @@ export default async function BoardPage({ searchParams }: PageProps<"/board">) {
           <Link href={href({ who: "all" })} aria-current={!mine ? "page" : undefined} className={cn("seg-item text-xs", !mine && "seg-on")}>Everyone</Link>
           <Link href={href({ who: "me" })} aria-current={mine ? "page" : undefined} className={cn("seg-item text-xs", mine && "seg-on")}>Mine</Link>
         </nav>
-        <Link href="/tasks" className="ml-auto text-xs text-muted-foreground underline hover:text-foreground">Classic task list</Link>
+        {FEATURES.allTasksPage && <Link href="/tasks" className="ml-auto text-xs text-muted-foreground underline hover:text-foreground">Classic task list</Link>}
       </div>
       <BoardView key={`${by}-${mine}`} groups={groups} staff={staff} today={now.toLocaleDateString("en-CA", { timeZone: "America/New_York" })} />
     </>

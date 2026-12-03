@@ -8,6 +8,7 @@ import { loadExternal } from "@/lib/schedule/external";
 import { loadSchedule, scheduleDays, shiftDay } from "@/lib/schedule/load";
 import { nyDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { FEATURES } from "@/lib/features";
 import { PhoneDayView } from "./phone-day-view";
 import { ScheduleBoard } from "./schedule-board";
 
@@ -48,7 +49,7 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
               <Link href={href(today)} className={cn(buttonVariants({ size: "sm", variant: "outline" }))}>Today</Link>
               <Link href={href(shiftDay(date, step))} className={buttonVariants({ size: "sm", variant: "outline" })} aria-label={`Next ${view}`}>›</Link>
             </div>
-            {view === "day" && <Link href={`/route?date=${date}`} className={buttonVariants({ size: "sm", variant: "outline" })}>Route for this day</Link>}
+            {FEATURES.route && view === "day" && <Link href={`/route?date=${date}`} className={buttonVariants({ size: "sm", variant: "outline" })}>Route for this day</Link>}
           </>
         }
       />

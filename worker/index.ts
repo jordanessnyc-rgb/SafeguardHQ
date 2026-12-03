@@ -38,6 +38,7 @@ import { titanCalendarFromEnv } from "@/lib/integrations/titan-calendar";
 import { docusignFromEnv } from "@/lib/integrations/docusign";
 import { retryDocuSignDeliveries } from "@/lib/docs/esign";
 import { bidsFromPendingEmails, ingestCityRecord } from "@/lib/bids/ingest";
+import { FEATURES } from "@/lib/features";
 import { storageDownloader } from "@/lib/supabase/service";
 import { storageUploader, supabaseService } from "@/lib/supabase/service";
 import { recordRun } from "@/lib/admin/health";
@@ -244,13 +245,14 @@ async function main() {
   const ds = docusignFromEnv();
   if (ds) timers.push(every(20 * 60_000, "docusign", () => retryDocuSignDeliveries(adminDb(), ds, { ...storageUploader(), ...storageDownloader() })));
 
-  timers.push(
+  // Government bids are switched off (lib/features.ts): no City Record pulls, no bid-email parsing.
+  if (FEATURES.bids) timers.push(
     every(6 * 3600_000, "bids-city-record", async () => {
       const r = await ingestCityRecord(adminDb());
       if (r.inserted) console.log(`[bids] City Record: ${r.inserted} new of ${r.matched} matching`);
     }),
   );
-  if (process.env.ANTHROPIC_API_KEY) {
+  if (FEATURES.bids && process.env.ANTHROPIC_API_KEY) {
     timers.push(every(2 * 60_000, "bids-email", async () => {
       const n = await bidsFromPendingEmails(adminDb());
       if (n) console.log(`[bids] ${n} new from alert emails`);

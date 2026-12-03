@@ -88,7 +88,9 @@ describe.skipIf(!hasTestDb)("bids + go/no-go (database)", () => {
 
     const d = await buildDigest(t.db, now);
     expect(d.bidsDue.map((x) => x.title)).toEqual(["Mold assessment services — DOE buildings"]);
-    expect(renderDigestText(d).text).toContain("BIDS DUE WITHIN 7 DAYS (1)");
-    expect(renderDigestText(d).text).toContain("AI: REVIEW");
+    // Bids are switched off in lib/features.ts, so the digest leaves them out unless asked to show them.
+    expect(renderDigestText(d, "", { bids: true }).text).toContain("BIDS DUE WITHIN 7 DAYS (1)");
+    expect(renderDigestText(d, "", { bids: true }).text).toContain("AI: REVIEW");
+    expect(renderDigestText(d).text).not.toContain("BIDS DUE");
   });
 });
