@@ -8,6 +8,7 @@ import { requireStaff } from "@/lib/auth/session";
 import { safeAction, type ActionState } from "@/lib/actions";
 import { addInternalNote, assignConversation, teamMembers } from "@/lib/team/inbox";
 import { markConversationRead, toggleStar } from "@/lib/team/conversations";
+import { isChannel } from "@/lib/inbox/channel";
 import { composeMessage } from "@/app/(app)/comms/actions";
 
 const actorName = (u: { fullName: string | null; email: string }) => u.fullName?.trim() || u.email.split("@")[0];
@@ -62,7 +63,8 @@ export async function toggleStarAction(key: string) {
 export async function markReadAction(form: FormData) {
   const user = await requireStaff();
   const keys = z.array(keySchema).max(500).parse(form.getAll("key").map(String));
-  await user.db((tx) => markConversationRead(tx, user.id, keys));
+  const ch = form.get("ch");
+  await user.db((tx) => markConversationRead(tx, user.id, keys, isChannel(ch) ? ch : "email"));
   revalidatePath("/inbox");
 }
 

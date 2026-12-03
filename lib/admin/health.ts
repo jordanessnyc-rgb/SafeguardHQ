@@ -3,6 +3,7 @@
  * heartbeat and per-task results, last Quo/FreshBooks/DocuSign webhook, IMAP, FreshBooks token age,
  * recent AI errors. Read under the owner's RLS.
  */
+import { STOPPED_TASKS } from "@/lib/features";
 import { and, count, desc, gt, isNotNull, sql } from "drizzle-orm";
 import { schema as s, type Db, type Tx } from "@/lib/db";
 
@@ -202,6 +203,6 @@ export async function loadHealth(tx: Tx, now = new Date()): Promise<{ integratio
 
   return {
     integrations: out,
-    tasks: tasks.filter((t) => t.name !== "heartbeat").map((t) => assessTask(t, now)),
+    tasks: tasks.filter((t) => t.name !== "heartbeat" && !STOPPED_TASKS.includes(t.name)).map((t) => assessTask(t, now)),
   };
 }

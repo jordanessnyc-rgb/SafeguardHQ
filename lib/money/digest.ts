@@ -15,6 +15,7 @@ import { nyDate, TZ } from "@/lib/time";
 import { expiringItems, type Expiring } from "@/lib/compliance/expiry";
 import { addDays, upcomingCycles, type UpcomingCycle } from "@/lib/compliance/cycles";
 import { arAging, type AgingBucket } from "./reports";
+import { FEATURES } from "@/lib/features";
 
 type Conn = Db | Tx;
 
@@ -126,7 +127,7 @@ export async function buildDigest(conn: Conn, now = new Date()): Promise<Digest>
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-export function renderDigestText(d: Digest, appUrl = process.env.NEXT_PUBLIC_SITE_URL ?? ""): { subject: string; text: string } {
+export function renderDigestText(d: Digest, appUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "", show: { bids: boolean } = FEATURES): { subject: string; text: string } {
   const lines: string[] = [`ESS CRM — daily digest for ${fmtDate(`${d.date}`)}`, ""];
   const section = (title: string, items: string[], empty: string) => {
     lines.push(`${title}`, ...(items.length ? items.map((i) => `  • ${i}`) : [`  ${empty}`]), "");
@@ -157,7 +158,7 @@ export function renderDigestText(d: Digest, appUrl = process.env.NEXT_PUBLIC_SIT
     d.cyclesDue.slice(0, 20).map((c) => `${c.due} — ${c.serviceCode} — ${c.client ?? "no client"}${c.address ? `, ${c.address}` : ""} (last job ${c.jobNumber})`),
     "None.",
   );
-  section(
+  if (show.bids) section(
     `BIDS DUE WITHIN 7 DAYS (${d.bidsDue.length})`,
     d.bidsDue.map((b) => `${fmtDate(b.dueAt, true)} — ${b.title}${b.agency ? ` (${b.agency})` : ""} · ${b.status.replace("_", "-").toLowerCase()}${b.recommendation ? ` · AI: ${b.recommendation.replace("_", "-")}` : ""}`),
     "None.",
@@ -176,7 +177,7 @@ export function renderDigestSms(d: Digest): string {
     `${usd(d.unpaid.total)} unpaid${over90 ? ` (${usd(over90)} 90+ days)` : ""}`,
     `${d.goingCold.length} cold leads`,
     ...(d.expiring.length ? [`${d.expiring.length} licenses/COIs expiring`] : []),
-    ...(d.bidsDue.length ? [`${d.bidsDue.length} bids due this week`] : []),
+    ...(FEATURES.bids && d.bidsDue.length ? [`${d.bidsDue.length} bids due this week`] : []),
     `${d.overdueTasks} overdue tasks`,
   ].join(" · ").replace(":·", ":");
 }

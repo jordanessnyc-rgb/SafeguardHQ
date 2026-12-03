@@ -737,3 +737,53 @@ dot next to its name (`recolorGroupAction`, same 8-color palette as status label
 - Monday column types: status/dropdown → Status (dropdown labels get palette colors), people → Person when every
   name matches a team member (else Text, nothing lost), timeline/long text/email/phone → Text; file and
   subtasks columns are not copied (files stay in Monday).
+
+## 2026-12-03 — Messages split into Email and Phone & texts; review fixes
+
+Requested by Jordan ("I want everything to be separated: emails and phone system") after a review of the rebuilt app.
+
+- **Two mailboxes.** Messages has an **Email | Phone & texts** switch (`?ch=phone`; email is the default). Every part of
+  Messages works on one side at a time: Conversations, To file, Inbox, Sent, Archived and Drafts & approvals, plus
+  their counts. Email = `EMAIL_IN` / `EMAIL_OUT`; phone = `SMS` + `CALL` (`lib/inbox/channel.ts`).
+- **A person can have a conversation on each side.** The conversation key is unchanged (one per contact / company /
+  number), so assignments, stars and internal comments still belong to the person. The list, snippet, thread and
+  unread count are built only from that side's messages.
+- **Read markers are per side.** Opening someone's emails no longer marks their texts read. `conversation_reads` keeps
+  the key as `<key>#email` / `<key>#phone`; rows saved before the split have no suffix and count for both. No migration.
+- **Replying** offers only that side's channel (Email, or Text) plus the internal comment. "New message" is
+  "New email" / "New text".
+- **Links without `ch`** (notifications, tasks, contact pages) open on the side of the message they point at; a
+  conversation link opens on the side of its newest message.
+- **Menu badge** on Messages = unread emails + unread texts/calls, the same two numbers the switch shows
+  (`unreadByChannel`). It used to be "to file + drafts", which never matched the page. To file and drafts still show
+  on their tabs and on Today.
+- **Other fixes from the review:**
+  - Calendar opens on Day view on phones (a week showed Mon–Wed only); the page is titled Calendar, not Schedule.
+  - Boards stack each item as a card on phones instead of scrolling sideways. An empty Status reads "Set status"
+    rather than a grey block; empty dates no longer show "mm/dd/yyyy"; label text is dark on light label colours.
+  - "Team board" is now **Team to-dos**, so it isn't confused with Boards.
+  - Wording: Settings points at Messages → Drafts & approvals / To file (not "Review queue"); stage changes in a job's
+    history read "Lab Pending → Drafting" (display only, the log is unchanged); the job button says "Move to <stage>".
+  - Contact page side icons have a word under each; opening a person highlights one menu item, not two; Today no
+    longer shows stale jobs twice.
+- Checked: typecheck, lint, 416 tests (one new: email and phone lists, threads, unread counts and read markers stay
+  separate, and pre-split read markers still count), production build, and the changed screens in a browser at desktop
+  and phone size against the local test database.
+
+## 2026-12-03 — Unused features switched off (hidden, not deleted)
+
+Jordan: "a lot of the features that we have wouldn't have been used", naming Daily route, Compliance, Campaigns,
+AIRnyc cases, Government bids and the task list.
+
+- **Switched off** in `lib/features.ts`: Daily route, Campaigns, Government bids, the "All tasks" page, and
+  Compliance's menu entry. Off means the page leaves the menu, ⌘K search, "+ New" and Today, and its background jobs
+  stop. The code, the data and the page's address stay; setting the flag back to `true` restores it.
+- **Government bids** also stops its two worker jobs (City Record every 6 h, bid alert emails every 2 min), its rows on
+  Today and its section in the daily digest. System health ignores the two stopped jobs instead of reporting them stalled.
+- **Compliance reminders stay on.** Next-cycle scheduling (LL152, LL126…), licence / COI expiry alerts, and their rows
+  on Today and in the digest are unchanged, and still link to the Compliance page. Only the menu entry is gone. Jordan
+  hasn't said whether he wants these; they are repeat business, so they stay until he says otherwise.
+- **Tasks stay.** Only the "All tasks" list is hidden; Team to-dos shows the same tasks.
+- **AIRnyc stays** (ESS is taking referrals). The SharePoint connection is already built (2026-10-06, Graph mode) and
+  waits on AIRnyc IT granting access; the request to send them is in `docs/RUNBOOK.md`.
+- Nothing is deleted and there is no migration. Tests: `tests/unit/features.test.ts`.

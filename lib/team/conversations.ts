@@ -10,6 +10,7 @@ import { schema as s, type Tx } from "@/lib/db";
 import { col } from "@/lib/db/sql";
 import { keySql, notesFor, ownerSql, type InboxView } from "./inbox";
 import { conversationWhere } from "@/lib/inbox/conversations";
+import { CHANNEL_TYPES, channelTypeSql, readKey, type MsgChannel } from "@/lib/inbox/channel";
 
 export const CONV_TABS = ["unread", "all", "recent", "starred", "unknown", "mentions"] as const;
 export type ConvTab = (typeof CONV_TABS)[number];
@@ -35,27 +36,36 @@ export type ConversationRow = {
   lastReadAt: Date | null;
 };
 
-const MESSAGE_TYPES = sql`('EMAIL_IN', 'EMAIL_OUT', 'SMS', 'CALL')`;
 const live = sql`${col(s.activities.archivedAt)} is null and not (coalesce(${col(s.activities.raw)}, '{}'::jsonb) ? 'trashed')`;
 
-/** Every conversation of the last 180 days (newest first, up to 500), with the viewer's unread/star state. */
-export async function listConversations(tx: Tx, opts: { me: string; q?: string }): Promise<ConversationRow[]> {
+/** The viewer's read marker for each conversation in a channel (newest of the channel's own and a pre-split one). */
+const readsCte = (me: string, ch: MsgChannel) => sql`
+      select regexp_replace(conversation_key, '#(email|phone)$', '') as conversation_key, max(last_read_at) as last_read_at
+      from ${s.conversationReads}
+      where user_id = ${me} and (conversation_key like ${`%#${ch}`} or conversation_key !~ '#(email|phone)$')
+      group by 1`;
+
+/**
+ * Every conversation of the last 180 days in one channel (email, or phone = texts and calls), newest
+ * first, up to 500, with the viewer's unread/star state. Only that channel's messages are counted.
+ */
+export async function listConversations(tx: Tx, opts: { me: string; channel: MsgChannel; q?: string }): Promise<ConversationRow[]> {
   const q = opts.q?.trim();
+  const ofChannel = channelTypeSql(opts.channel);
   // Fast path (measured on 40k messages): group first using cheap columns only, then work out whose each
   // conversation is from its assignment and its 3 newest messages (ownerSql is the expensive part).
   const rows = await tx.execute<Record<string, unknown>>(sql`
     with m as (
       select ${col(s.activities.id)} as id, ${col(s.activities.direction)}::text as direction, ${col(s.activities.occurredAt)} as occurred_at, ${keySql} as key
       from ${s.activities}
-      where ${col(s.activities.type)}::text in ${MESSAGE_TYPES} and ${live} and ${col(s.activities.occurredAt)} > now() - interval '180 days'
-    ), r as (
-      select conversation_key, last_read_at from ${s.conversationReads} where user_id = ${opts.me}
+      where ${ofChannel} and ${live} and ${col(s.activities.occurredAt)} > now() - interval '180 days'
+    ), r as (${readsCte(opts.me, opts.channel)}
     ), c as (
       select m.key, max(m.occurred_at) as last_at, (array_agg(m.id order by m.occurred_at desc))[1:3] as recent,
         count(*) filter (where m.direction = 'INBOUND' and m.occurred_at > coalesce(r.last_read_at, now() - interval '7 days'))::int as unread,
         r.last_read_at
       from m left join r on r.conversation_key = m.key
-      ${q ? sql`where m.key in (select ${keySql} from ${s.activities} where ${col(s.activities.type)}::text in ${MESSAGE_TYPES}
+      ${q ? sql`where m.key in (select ${keySql} from ${s.activities} where ${ofChannel}
                   and (${col(s.activities.subject)} ilike ${`%${q}%`} or ${col(s.activities.body)} ilike ${`%${q}%`} or ${col(s.activities.fromAddress)} ilike ${`%${q}%`} or ${col(s.activities.toAddress)} ilike ${`%${q}%`}))
                 or m.key in (select 'c:' || ct.id::text from ${s.contacts} ct where coalesce(ct.first_name, '') || ' ' || coalesce(ct.last_name, '') ilike ${`%${q}%`})` : sql``}
       group by m.key, r.last_read_at
@@ -127,12 +137,33 @@ export type ThreadItem =
   | { kind: "message"; a: typeof s.activities.$inferSelect }
   | { kind: "note"; id: string; body: string | null; createdAt: Date; authorId: string | null };
 
-/** Everything in one conversation, oldest first: emails, texts, calls and the team's internal comments. */
-export async function loadThread(tx: Tx, key: string): Promise<ThreadItem[]> {
+/**
+ * Unread inbound messages per channel for the viewer (same rule as listConversations: after they last
+ * opened that conversation in that channel, or the last 7 days if never). Cheap enough for the menu badge.
+ */
+export async function unreadByChannel(tx: Tx, me: string): Promise<Record<MsgChannel, number>> {
+  const one = async (ch: MsgChannel) => {
+    const res = await tx.execute<{ n: number }>(sql`
+      with r as (${readsCte(me, ch)})
+      select count(*)::int as n
+      from (
+        select ${keySql} as key, ${col(s.activities.occurredAt)} as occurred_at
+        from ${s.activities}
+        where ${channelTypeSql(ch)} and ${live} and ${col(s.activities.direction)} = 'INBOUND' and ${col(s.activities.occurredAt)} > now() - interval '180 days'
+      ) m
+      left join r on r.conversation_key = m.key
+      where m.occurred_at > coalesce(r.last_read_at, now() - interval '7 days')`);
+    return Number(res.rows[0]?.n ?? 0);
+  };
+  return { email: await one("email"), phone: await one("phone") };
+}
+
+/** Everything in one conversation in one channel, oldest first: its emails (or its texts and calls) and the team's internal comments on them. */
+export async function loadThread(tx: Tx, key: string, channel: MsgChannel): Promise<ThreadItem[]> {
   const messages = await tx
     .select()
     .from(s.activities)
-    .where(and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS", "CALL"]), conversationWhere(key), sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`))
+    .where(and(inArray(s.activities.type, [...CHANNEL_TYPES[channel]]), conversationWhere(key), sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`))
     .orderBy(asc(s.activities.occurredAt))
     .limit(300);
   const notes = await notesFor(tx, key, messages.map((m) => m.id));
@@ -143,12 +174,13 @@ export async function loadThread(tx: Tx, key: string): Promise<ThreadItem[]> {
   return items.sort((x, y) => (x.kind === "message" ? x.a.occurredAt : x.createdAt).getTime() - (y.kind === "message" ? y.a.occurredAt : y.createdAt).getTime());
 }
 
-export async function markConversationRead(tx: Tx, me: string, keys: string[]) {
+/** Marks conversations read for the viewer in one channel only (see readKey). */
+export async function markConversationRead(tx: Tx, me: string, keys: string[], channel: MsgChannel) {
   if (!keys.length) return;
   const now = new Date();
   await tx
     .insert(s.conversationReads)
-    .values(keys.map((conversationKey) => ({ userId: me, conversationKey, lastReadAt: now })))
+    .values(keys.map((k) => ({ userId: me, conversationKey: readKey(k, channel), lastReadAt: now })))
     .onConflictDoUpdate({ target: [s.conversationReads.userId, s.conversationReads.conversationKey], set: { lastReadAt: now } });
 }
 
