@@ -5,6 +5,7 @@
  */
 import { and, asc, count, eq, inArray, isNull, min, or, sql } from "drizzle-orm";
 import { schema as s, type Tx } from "@/lib/db";
+import { FEATURES } from "@/lib/features";
 import { expiringItems } from "@/lib/compliance/expiry";
 import { addDays, upcomingCycles } from "@/lib/compliance/cycles";
 import { arAging } from "@/lib/money/reports";
@@ -99,7 +100,7 @@ export async function buildNeedsYou(tx: Tx, opts: { userId: string; isOwner: boo
       meta: jobNumber ?? null,
       when: late ? (overdueDays >= 1 ? `${plural(overdueDays, "day")} overdue` : "Overdue") : "Due today",
       late,
-      href: t.jobId ? `/jobs/${t.jobId}` : t.propertyId ? `/properties/${t.propertyId}` : t.contactId ? `/contacts/${t.contactId}` : "/tasks",
+      href: t.jobId ? `/jobs/${t.jobId}` : t.propertyId ? `/properties/${t.propertyId}` : t.contactId ? `/contacts/${t.contactId}` : FEATURES.allTasksPage ? "/tasks" : "/board",
       action: "Done",
       taskId: t.id,
       rank: late ? 5 : 30,
@@ -197,7 +198,7 @@ export async function buildNeedsYou(tx: Tx, opts: { userId: string; isOwner: boo
     });
 
   // --- Bids due within 7 days ---
-  const bids = await tx
+  const bids = !FEATURES.bids ? [] : await tx
     .select({ id: s.bids.id, title: s.bids.title, dueAt: s.bids.dueAt })
     .from(s.bids)
     .where(and(isNull(s.bids.archivedAt), inArray(s.bids.status, ["WATCHING", "GO_NO_GO", "DRAFTING"]), sql`${s.bids.dueAt} between ${now.toISOString()} and ${new Date(now.getTime() + 7 * 86_400_000).toISOString()}`))

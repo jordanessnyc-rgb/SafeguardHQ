@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DashboardBox } from "@/components/dashboard-box";
 import { PageHeader } from "@/components/page-header";
 import { setTaskStatus } from "@/app/(app)/tasks/actions";
+import { FEATURES } from "@/lib/features";
 import { requireStaff } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
 import { buildNeedsYou, type NeedsItem, type NeedsKind } from "@/lib/dashboard/needs-you";
@@ -226,7 +227,7 @@ export default async function Dashboard() {
             <CardContent className="text-sm">
               <AgendaList items={agenda} />
               {titan.error && <p className="mt-2 text-xs text-muted-foreground">Calendar events couldn&apos;t load right now ({titan.error}).</p>}
-              {d.stops.length > 1 && (
+              {FEATURES.route && d.stops.length > 1 && (
                 <Link href="/route" className="mt-3 inline-block text-xs font-medium text-primary hover:underline">Plan today&apos;s route ({d.stops.length} stops)</Link>
               )}
             </CardContent>

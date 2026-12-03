@@ -22,6 +22,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { HIDDEN_PATHS } from "@/lib/features";
+
 export type NavCounts = { tasks: number; inbox: number; outbox: number; chat: number };
 type CountKey = keyof NavCounts;
 export type NavItem = { href: string; label: string; icon: LucideIcon; ownerOnly?: boolean; aiOnly?: boolean; count?: CountKey; urgent?: boolean };
@@ -58,7 +60,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
   ] },
 ];
 
-export const NEW_ITEMS = [
+const ALL_NEW_ITEMS = [
   { href: "/jobs/new", label: "New job" },
   { href: "/properties/new", label: "New property" },
   { href: "/contacts/new", label: "New contact" },
@@ -67,8 +69,11 @@ export const NEW_ITEMS = [
   { href: "/bids/new", label: "New bid" },
 ];
 
+/** The "+ New" menu, without features that are switched off (lib/features.ts). */
+export const NEW_ITEMS = ALL_NEW_ITEMS.filter((i) => !HIDDEN_PATHS.includes(i.href));
+
 /** What this person sees: owner-only groups for the owner; AI-only pages only while AI is configured. */
 export const groupsFor = (isOwner: boolean, ai: boolean) =>
   NAV_GROUPS.filter((g) => isOwner || !g.ownerOnly)
-    .map((g) => ({ ...g, items: g.items.filter((i) => ai || !i.aiOnly) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => (ai || !i.aiOnly) && !HIDDEN_PATHS.includes(i.href)) }))
     .filter((g) => g.items.length > 0);
