@@ -5,10 +5,10 @@ import { GROUP_BY, groupBoard, loadBoard, type GroupBy } from "@/lib/tasks/board
 import { cn } from "@/lib/utils";
 import { BoardView } from "./board-view";
 
-export const metadata = { title: "Team board" };
+export const metadata = { title: "Team to-dos" };
 const GROUP_LABEL: Record<GroupBy, string> = { status: "Status", person: "Person", due: "Due date" };
 
-/** Workspaces → Team board: the team's to-do list, Monday-style (tasks grouped by status, person or due date). */
+/** Workspaces → Team to-dos: the team's to-do list, Monday-style (tasks grouped by status, person or due date). */
 export default async function BoardPage({ searchParams }: PageProps<"/board">) {
   const user = await requireStaff();
   const sp = await searchParams;
@@ -29,7 +29,7 @@ export default async function BoardPage({ searchParams }: PageProps<"/board">) {
 
   return (
     <>
-      <PageHeader title="Team board" description={`The team's to-do list. Add an item at the bottom of any group, pick who does it, and change status or due date right in the row: changes save by themselves. ${open} open.`} />
+      <PageHeader title="Team to-dos" description={`The team's to-do list. Add an item at the bottom of any group, pick who does it, and change status or due date right in the row: changes save by themselves. ${open} open.`} />
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <nav aria-label="Group by" className="seg flex">
           {GROUP_BY.map((g) => (

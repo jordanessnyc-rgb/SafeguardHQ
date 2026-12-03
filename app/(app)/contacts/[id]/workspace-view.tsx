@@ -35,6 +35,7 @@ import { addContactNote, archiveContact, setDoNotContact, updateContact } from "
 import { ContactFields } from "../contact-fields";
 import { ComposerBar, ScrollToNewest } from "./conversation-bits";
 
+const RAIL_LABEL: Record<Panel, string> = { notes: "Notes", tasks: "Tasks", appointments: "Visits", documents: "Files", jobs: "Jobs" };
 const PANEL_META: Record<Panel, { label: string; icon: typeof NotebookPen }> = {
   notes: { label: "Notes", icon: NotebookPen },
   tasks: { label: "Tasks", icon: CheckSquare },
@@ -444,14 +445,16 @@ export function ContactWorkspaceView({
             </div>
 
             {/* Icon rail */}
-            <nav aria-label="Side panel" className="flex w-12 shrink-0 flex-col items-center gap-1 border-l bg-muted/30 py-2">
+            <nav aria-label="Side panel" className="flex w-16 shrink-0 flex-col items-center gap-1 border-l bg-muted/30 py-2">
               {PANELS.map((p) => {
                 const { icon: Icon, label: l } = PANEL_META[p];
                 const n = counts[p];
                 return (
-                  <Link key={p} href={href({ panel: p })} aria-current={panel === p ? "page" : undefined} title={l} aria-label={`${l}${n ? ` (${n})` : ""}`} className={cn("relative flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-foreground", panel === p && "bg-card text-primary shadow-xs ring-1 ring-black/[0.05] dark:ring-white/10")}>
+                  <Link key={p} href={href({ panel: p })} aria-current={panel === p ? "page" : undefined} title={l} aria-label={`${l}${n ? ` (${n})` : ""}`} className={cn("relative flex w-14 flex-col items-center gap-0.5 rounded-lg px-0.5 py-1.5 text-muted-foreground hover:bg-card hover:text-foreground", panel === p && "bg-card text-primary shadow-xs ring-1 ring-black/[0.05] dark:ring-white/10")}>
                     <Icon className="size-[18px]" />
-                    {n > 0 && p !== "notes" && <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{n}</span>}
+                    {/* A word under each icon, so nobody has to hover to learn what it opens. */}
+                    <span className="text-[10px] leading-tight">{RAIL_LABEL[p]}</span>
+                    {n > 0 && p !== "notes" && <span className="absolute -top-0.5 right-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{n}</span>}
                   </Link>
                 );
               })}

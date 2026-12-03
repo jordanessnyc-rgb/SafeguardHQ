@@ -85,7 +85,7 @@ export function JobActions({
         </DropdownMenu>
         {next && (
           <Button variant="outline" size="lg" disabled={pending || next.blocked.length > 0} onClick={() => move(next.key)} title={next.blocked.join(" ") || undefined}>
-            {pending ? "Moving…" : next.key === "CLOSED" ? "Close job" : `Record ${next.name}`}
+            {pending ? "Moving…" : next.key === "CLOSED" ? "Close job" : `Move to ${next.name}`}
             <ArrowRight />
           </Button>
         )}

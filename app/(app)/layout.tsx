@@ -3,10 +3,11 @@ import { MobileNav, SideNav } from "@/components/app-nav";
 import { CommandPalette } from "@/components/command-palette";
 import { requireStaff } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
-import { inboxReviewWhere, OUTBOX_WAITING } from "@/lib/queues";
+import { OUTBOX_WAITING } from "@/lib/queues";
 import { nyDate, TZ } from "@/lib/time";
 import { aiEnabled } from "@/lib/ai/enabled";
 import { unreadForNav } from "@/lib/team/inbox";
+import { unreadByChannel } from "@/lib/team/conversations";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireStaff();
@@ -17,7 +18,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       .select({ n: count() })
       .from(s.tasks)
       .where(and(isNull(s.tasks.archivedAt), inArray(s.tasks.status, ["OPEN", "IN_PROGRESS"]), or(eq(s.tasks.assignee, user.id), isNull(s.tasks.assignee)), sql`(${s.tasks.dueAt} at time zone ${TZ})::date <= ${nyDate(new Date())}::date`));
-    const [inbox] = await tx.select({ n: count() }).from(s.activities).where(inboxReviewWhere);
+    // Messages badge = unread emails + unread texts/calls, the same numbers the Email | Phone switch shows.
+    const unread = await unreadByChannel(tx, user.id);
+    const inbox = { n: unread.email + unread.phone };
     const [outbox] = await tx.select({ n: count() }).from(s.outboundMessages).where(inArray(s.outboundMessages.status, [...OUTBOX_WAITING]));
     // Team chat badge = new chat messages from others + unread mentions/assignments.
     return { tasks: tasks.n, inbox: inbox.n, outbox: outbox.n, chat: await unreadForNav(tx, user.id) };

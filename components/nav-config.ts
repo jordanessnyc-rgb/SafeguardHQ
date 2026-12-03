@@ -38,7 +38,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
   ] },
   { label: "Workspaces", items: [
     { href: "/boards", label: "Boards", icon: SquareKanban },
-    { href: "/board", label: "Team board", icon: LayoutGrid },
+    { href: "/board", label: "Team to-dos", icon: LayoutGrid },
     { href: "/airnyc", label: "AIRnyc cases", icon: HeartPulse },
     { href: "/bids", label: "Government bids", icon: Gavel },
   ] },

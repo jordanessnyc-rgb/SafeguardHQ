@@ -145,8 +145,6 @@ export default async function Dashboard() {
     tasks: d.dueToday.map((t) => ({ ...t, contactName: [t.first, t.last].filter(Boolean).join(" ") || null })),
   });
 
-  const stageInfo = new Map(d.pipelines.flatMap((p) => p.stages.map((st) => [`${p.key}:${st.key}`, st] as const)));
-  const staleCount = d.openJobs.filter((j) => isStale(j.stageEnteredAt, stageInfo.get(`${j.pipelineKey}:${j.stage}`)?.staleAfterDays ?? null)).length;
   const count_ = (...stages: string[]) => d.openJobs.filter((j) => stages.includes(j.stage)).length;
 
   // "Pipeline at a glance": the main inspection pipeline's open stages, with stale ones marked.
@@ -171,7 +169,6 @@ export default async function Dashboard() {
     { k: "Open jobs", v: d.openJobs.length, href: "/jobs?view=list", link: "All open jobs" },
     { k: "Leads", v: count_("LEAD", "QUALIFIED"), href: "/jobs?view=list&stage=LEAD,QUALIFIED", link: "Lead + Qualified" },
     { k: "Lab pending", v: count_("LAB_PENDING"), href: "/jobs?view=list&stage=LAB_PENDING", link: "Waiting on the lab" },
-    { k: "Stale", v: staleCount, href: "/jobs?view=list&stale=1&sort=days", link: "Past their limit", warn: staleCount > 0 },
     { k: "AIRnyc open", v: d.openCases, href: "/airnyc", link: "Open cases" },
   ];
 
@@ -256,11 +253,11 @@ export default async function Dashboard() {
             </Card>
           )}
       </div>
-      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map((t) => (
           <Link key={t.k} href={t.href} className="group rounded-lg border bg-card p-3 hover:border-primary">
             <div className="text-xs text-muted-foreground">{t.k}</div>
-            <div className={cn("text-2xl font-semibold tabular-nums", t.warn && "text-amber-700 dark:text-amber-400")}>{t.v}</div>
+            <div className="text-2xl font-semibold tabular-nums">{t.v}</div>
             <div className="text-xs font-medium text-primary group-hover:underline">{t.link} →</div>
           </Link>
         ))}

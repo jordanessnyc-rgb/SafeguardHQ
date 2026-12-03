@@ -1,5 +1,5 @@
 /**
- * Team board (Workspaces → Team board): a Monday-style view of the CRM's tasks. No new tables: items are
+ * Team to-dos (Workspaces → Team to-dos, formerly "Team board"): a Monday-style view of the CRM's tasks. No new tables: items are
  * `tasks` rows, so they also appear on Tasks, Today and the job/contact pages. Groups are computed
  * (by status, person or due date). Runs in the viewer's RLS transaction.
  */

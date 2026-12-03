@@ -8,6 +8,9 @@ import { draftAiReply } from "@/app/(app)/comms/actions";
 import { fmtDate, titleCase } from "@/lib/labels";
 import { formatPhone } from "@/lib/phone";
 
+/** Stage changes are logged with raw stage keys ("LAB_PENDING → DRAFTING"); show them as words. */
+const stageText = (subject: string) => subject.replace(/\b[A-Z][A-Z_]{2,}\b/g, (key) => titleCase(key));
+
 export type TimelineItem = {
   id: string;
   type: string;
@@ -65,7 +68,7 @@ export function Timeline({ items, viewerIsOwner = false }: { items: TimelineItem
               <RevealSensitive activityId={a.id} />
             ) : (
               <>
-                {a.subject && <div className="font-medium">{a.subject}</div>}
+                {a.subject && <div className="font-medium">{a.type === "STAGE_CHANGE" ? stageText(a.subject) : a.subject}</div>}
                 {a.summary && <div className="whitespace-pre-line">{a.summary}</div>}
                 {a.body && (a.summary ? (
                   <details><summary className="cursor-pointer text-xs text-muted-foreground">Full message</summary><div className="whitespace-pre-line text-muted-foreground">{a.body}</div></details>
