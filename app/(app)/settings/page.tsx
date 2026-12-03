@@ -77,7 +77,7 @@ type PageSection = (typeof PAGE_SECTIONS)[number];
 const OWNER_ONLY: PageSection[] = ["budget"];
 
 const TITLES: Record<PageSection, [string, string]> = {
-  approvals: ["Approvals & auto-send", "Nothing reaches a client unless you turn it on here. With a switch off, drafts wait in the Review queue for a person."],
+  approvals: ["Approvals & auto-send", "Nothing reaches a client unless you turn it on here. With a switch off, drafts wait in Messages → Drafts & approvals for a person."],
   digest: ["Daily digest", "A weekday summary of stale jobs, lab results waiting, unpaid invoices and going-cold leads. Internal only."],
   followups: ["Proposal follow-ups", "When a proposal gets no reply, a follow-up text or email is drafted in the Outbox and a task reminds you. Drafts wait for your OK unless auto-send is on."],
   airnyc: ["AIRnyc & AI", "AIRnyc members' data is sensitive. These settings decide whether the AI may read it and how cases arrive."],
@@ -130,7 +130,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <>
             <Card className="py-0">
               <CardContent className="divide-y">
-                <SwitchRow name="autoSendEmail" label="Auto-send emails" risky defaultChecked={cfg.autoSendEmail} disabled={!isOwner} hint="Off: AI and template emails wait in the Review queue for approval." />
+                <SwitchRow name="autoSendEmail" label="Auto-send emails" risky defaultChecked={cfg.autoSendEmail} disabled={!isOwner} hint="Off: AI and template emails wait in Messages → Drafts & approvals." />
                 <SwitchRow name="autoSendSms" label="Auto-send texts" risky defaultChecked={cfg.autoSendSms} disabled={!isOwner} hint="Off: missed-call text-backs and drafted replies wait for approval." />
                 <SwitchRow
                   name="autoCreateInvoice"
@@ -197,7 +197,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             <CardContent className="space-y-4">
               <div className="flex gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
                 <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
-                <p>Leave AI access <strong>off</strong> until AIRnyc confirms its data-handling terms in writing. While off, AI calls on AIRnyc data are blocked and logged, and those messages go to the Review queue for a person to read.</p>
+                <p>Leave AI access <strong>off</strong> until AIRnyc confirms its data-handling terms in writing. While off, AI calls on AIRnyc data are blocked and logged, and those messages go to Messages → To file for a person to read.</p>
               </div>
               <SwitchRow name="airnycAiAllowed" label="Allow the AI to read AIRnyc-linked text (redacted)" defaultChecked={cfg.airnycAiAllowed} disabled={!isOwner} />
               <Field label="How AIRnyc cases arrive">
