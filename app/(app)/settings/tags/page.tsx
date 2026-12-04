@@ -33,8 +33,8 @@ export default async function TagsSettingsPage() {
   const isOwner = user.role === "OWNER";
   const tags = await user.db((tx) => tagUsage(tx));
 
-  const used = (n: number, noun: string, href: string) =>
-    n > 0 ? <Link href={href} className="hover:underline">{n} {noun}{n === 1 ? "" : "s"}</Link> : null;
+  const used = (n: number, one: string, many: string, href: string) =>
+    n > 0 ? <Link href={href} className="hover:underline">{n} {n === 1 ? one : many}</Link> : null;
 
   return (
     <>
@@ -65,9 +65,9 @@ export default async function TagsSettingsPage() {
           <ul className="divide-y">
             {tags.map((t) => {
               const usage = [
-                used(t.contacts, "person", `/contacts?tag=${t.id}`),
-                used(t.organizations, "company", `/organizations?tag=${t.id}`),
-                used(t.jobs, "job", `/jobs?view=list&status=all&tag=${t.id}`),
+                used(t.contacts, "person", "people", `/contacts?tag=${t.id}`),
+                used(t.organizations, "company", "companies", `/organizations?tag=${t.id}`),
+                used(t.jobs, "job", "jobs", `/jobs?view=list&status=all&tag=${t.id}`),
               ].filter(Boolean);
               return (
                 <li key={t.id} className="space-y-2 px-4 py-3">
