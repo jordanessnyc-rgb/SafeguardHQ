@@ -203,7 +203,8 @@ async function main() {
     }),
   );
 
-  timers.push(
+  // Compliance reminders are switched off (lib/features.ts): no next-cycle or expiry tasks are created.
+  if (FEATURES.complianceReminders) timers.push(
     every(15 * 60_000, "compliance", async () => {
       const cycles = await scheduleNextCycles(adminDb());
       const alerts = await raiseExpiryAlerts(adminDb());

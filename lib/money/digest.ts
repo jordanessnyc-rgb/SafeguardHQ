@@ -127,7 +127,7 @@ export async function buildDigest(conn: Conn, now = new Date()): Promise<Digest>
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-export function renderDigestText(d: Digest, appUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "", show: { bids: boolean } = FEATURES): { subject: string; text: string } {
+export function renderDigestText(d: Digest, appUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "", show: { bids: boolean; complianceReminders: boolean } = FEATURES): { subject: string; text: string } {
   const lines: string[] = [`ESS CRM — daily digest for ${fmtDate(`${d.date}`)}`, ""];
   const section = (title: string, items: string[], empty: string) => {
     lines.push(`${title}`, ...(items.length ? items.map((i) => `  • ${i}`) : [`  ${empty}`]), "");
@@ -148,12 +148,12 @@ export function renderDigestText(d: Digest, appUrl = process.env.NEXT_PUBLIC_SIT
     d.goingCold.map((g) => `${g.name}${g.phoneOrEmail ? ` (${g.phoneOrEmail})` : ""} — last ${g.channel === "EMAIL_IN" ? "email" : g.channel.toLowerCase()} ${fmtDate(g.lastInbound, true)}, no reply yet`),
     "None — every inbound lead has had a reply.",
   );
-  section(
+  if (show.complianceReminders) section(
     `LICENSES & INSURANCE EXPIRING (${d.expiring.length})`,
     d.expiring.map((e) => `${e.name} — ${e.daysLeft < 0 ? `EXPIRED ${e.expiresOn}` : `${e.expiresOn} (${e.daysLeft} days)`}`),
     "Nothing expires in the next 60 days.",
   );
-  section(
+  if (show.complianceReminders) section(
     `COMPLIANCE CYCLES DUE IN 60 DAYS (${d.cyclesDue.length})`,
     d.cyclesDue.slice(0, 20).map((c) => `${c.due} — ${c.serviceCode} — ${c.client ?? "no client"}${c.address ? `, ${c.address}` : ""} (last job ${c.jobNumber})`),
     "None.",
@@ -176,7 +176,7 @@ export function renderDigestSms(d: Digest): string {
     `${d.labWaiting.length} lab results to review`,
     `${usd(d.unpaid.total)} unpaid${over90 ? ` (${usd(over90)} 90+ days)` : ""}`,
     `${d.goingCold.length} cold leads`,
-    ...(d.expiring.length ? [`${d.expiring.length} licenses/COIs expiring`] : []),
+    ...(FEATURES.complianceReminders && d.expiring.length ? [`${d.expiring.length} licenses/COIs expiring`] : []),
     ...(FEATURES.bids && d.bidsDue.length ? [`${d.bidsDue.length} bids due this week`] : []),
     `${d.overdueTasks} overdue tasks`,
   ].join(" · ").replace(":·", ":");

@@ -169,7 +169,7 @@ export async function buildNeedsYou(tx: Tx, opts: { userId: string; isOwner: boo
   }
 
   // --- Licenses / sub insurance expiring within 30 days ---
-  for (const e of (await expiringItems(tx, now, 30)).slice(0, 3))
+  for (const e of FEATURES.complianceReminders ? (await expiringItems(tx, now, 30)).slice(0, 3) : [])
     items.push({
       key: `exp:${e.type}:${e.id}`,
       kind: "expiring",
@@ -183,7 +183,7 @@ export async function buildNeedsYou(tx: Tx, opts: { userId: string; isOwner: boo
     });
 
   // --- Compliance cycles coming due in the next 60 days (one summary row) ---
-  const cycles = await upcomingCycles(tx, today, addDays(today, 60));
+  const cycles = FEATURES.complianceReminders ? await upcomingCycles(tx, today, addDays(today, 60)) : [];
   if (cycles.length)
     items.push({
       key: "cycles",

@@ -12,15 +12,18 @@ export const FEATURES = {
   bids: false,
   /** "All tasks" list (/tasks). Tasks themselves stay: Team to-dos, Today, jobs and Messages use them. */
   allTasksPage: false,
-  /**
-   * Compliance in the menu (/compliance). The reminders stay on: next-cycle scheduling, licence / COI
-   * expiry alerts, and their rows on Today and in the digest, which still link to the page.
-   */
+  /** Compliance in the menu (/compliance). */
   complianceMenu: false,
+  /**
+   * Compliance reminders (Jordan, 2026-12-04): the "cycle due again" and "licence / insurance expiring"
+   * rows on Today, their sections in the daily digest, and the worker job that creates their tasks.
+   * The dates themselves stay on the jobs, credentials and subs, and on the Compliance page.
+   */
+  complianceReminders: false,
 } as const;
 
 /** Worker tasks that no longer run. System health skips them instead of warning that they've stalled. */
-export const STOPPED_TASKS: string[] = FEATURES.bids ? [] : ["bids-city-record", "bids-email"];
+export const STOPPED_TASKS: string[] = [...(FEATURES.bids ? [] : ["bids-city-record", "bids-email"]), ...(FEATURES.complianceReminders ? [] : ["compliance"])];
 
 /** Menu and search entries that are hidden while their feature is off. */
 export const HIDDEN_PATHS: string[] = [
