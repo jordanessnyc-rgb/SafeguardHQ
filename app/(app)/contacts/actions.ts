@@ -8,6 +8,7 @@ import { schema as s } from "@/lib/db";
 import { requireStaff } from "@/lib/auth/session";
 import { checkbox, formObject, optionalUuid, safeAction, type ActionState } from "@/lib/actions";
 import { toE164 } from "@/lib/phone";
+import { CONTACT_KINDS } from "@/lib/contacts/kind-labels";
 
 const list = (v?: string) => (v ?? "").split(/[,;\n]/).map((x) => x.trim()).filter(Boolean);
 
@@ -100,4 +101,13 @@ export async function setDoNotContact(id: string, value: boolean) {
   const user = await requireStaff();
   await user.db((tx) => tx.update(s.contacts).set({ doNotContact: value }).where(eq(s.contacts.id, id)));
   revalidatePath(`/contacts/${id}`);
+}
+
+/** Contact type set by hand ("" = work it out from their jobs and company again). */
+export async function setContactType(id: string, value: string) {
+  const user = await requireStaff();
+  const v = z.union([z.literal(""), z.enum(CONTACT_KINDS)]).parse(value);
+  await user.db((tx) => tx.update(s.contacts).set({ relationship: v === "" ? null : v, updatedAt: new Date() }).where(eq(s.contacts.id, z.uuid().parse(id))));
+  revalidatePath(`/contacts/${id}`);
+  revalidatePath("/contacts");
 }

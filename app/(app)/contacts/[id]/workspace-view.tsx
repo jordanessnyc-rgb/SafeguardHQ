@@ -1,4 +1,9 @@
 import Link from "next/link";
+import { TagEditor } from "@/components/tag-editor";
+import { addTagAction, removeTagAction } from "@/app/(app)/tags/actions";
+import type { Tag } from "@/lib/tag-style";
+import type { ContactKind } from "@/lib/contacts/kind-labels";
+import { ContactTypeSelect } from "./contact-type-select";
 import type { ReactNode } from "react";
 import {
   ArrowLeft,
@@ -80,8 +85,10 @@ export function ContactWorkspaceView({
   panel,
   noteSearch,
   now,
+  organize,
 }: {
   id: string;
+  organize: { tags: Tag[]; allTags: Tag[]; autoKind: ContactKind };
   data: ContactWorkspace;
   compose: ComposeData;
   stageName: (j: { pipelineKey: string; stage: string }) => string;
@@ -140,6 +147,8 @@ export function ContactWorkspaceView({
               </div>
             </div>
             {c.doNotContact && <Badge variant="destructive">Do not contact</Badge>}
+            <ContactTypeSelect key={c.relationship ?? "auto"} id={id} value={c.relationship} auto={organize.autoKind} />
+            <TagEditor tags={organize.tags} allTags={organize.allTags} add={addTagAction.bind(null, "contact", id)} remove={removeTagAction.bind(null, "contact", id)} />
             <div className="space-y-1 text-sm">
               {c.emails.map((e) => (
                 <a key={e} href={`mailto:${e}`} className="flex min-w-0 items-center gap-2 hover:underline"><Mail className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 break-all">{e}</span></a>
