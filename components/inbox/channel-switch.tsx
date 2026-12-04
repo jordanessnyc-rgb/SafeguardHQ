@@ -11,7 +11,7 @@ const ICON = { email: Mail, phone: Phone };
  */
 export function ChannelSwitch({ active, unread, hrefFor }: { active: MsgChannel; unread: Record<MsgChannel, number>; hrefFor: (ch: MsgChannel) => string }) {
   return (
-    <nav aria-label="Email or phone" className="mb-4 grid grid-cols-2 gap-2 sm:inline-grid sm:w-auto">
+    <nav aria-label="Email or phone" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:flex sm:w-auto">
       {CHANNELS.map((ch) => {
         const Icon = ICON[ch];
         const on = ch === active;
@@ -23,8 +23,8 @@ export function ChannelSwitch({ active, unread, hrefFor }: { active: MsgChannel;
             aria-current={on ? "page" : undefined}
             aria-label={n ? `${CHANNEL_LABEL[ch]}, ${n} unread` : CHANNEL_LABEL[ch]}
             className={cn(
-              "flex h-11 items-center justify-center gap-1.5 rounded-xl border px-2 text-sm font-semibold whitespace-nowrap transition-colors sm:min-w-44 sm:gap-2 sm:px-5",
-              on ? "border-primary bg-primary text-primary-foreground shadow-card" : "bg-card text-foreground hover:border-primary/50",
+              "flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition-all",
+              on ? "bg-primary text-primary-foreground shadow-card" : "text-muted-foreground hover:bg-card/70 hover:text-foreground",
             )}
           >
             <Icon className="size-4" aria-hidden />

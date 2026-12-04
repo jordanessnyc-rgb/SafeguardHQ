@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
-import { ArrowLeft, ChevronLeft, ChevronRight, ImageOff, MailOpen, MessageSquare, Paperclip, Sparkles, Star } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, FolderInput, ImageOff, MailOpen, MessageSquare, Paperclip, PenLine, Reply, Sparkles, Star, UserRoundX } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Textarea } from "@/components/ui/textarea";
 import { JobPicker } from "@/components/job-picker";
-import { EmptyState, PageHeader } from "@/components/page-header";
-import { QueueTabs, type MessageBox } from "@/components/review-queue";
+import { EmptyState } from "@/components/page-header";
+import type { MessageBox } from "@/components/review-queue";
 import { MessageActions } from "@/components/inbox/message-actions";
 import { NewMessageButton } from "@/components/inbox/new-message";
 import { Input } from "@/components/ui/input";
@@ -36,7 +36,7 @@ import { assignmentFor, keySql, teamMembers, type InboxView } from "@/lib/team/i
 import { loadContactPanel } from "@/lib/team/contact-panel";
 import { CONV_TABS, filterConversations, listConversations, loadThread, markConversationRead, unreadByChannel, type ConvTab } from "@/lib/team/conversations";
 import { ConversationsView } from "./conversations-view";
-import { ChannelSwitch } from "@/components/inbox/channel-switch";
+import { MessagesHeader } from "@/components/inbox/messages-header";
 import { CHANNEL_TYPES, channelOf, isChannel, type MsgChannel } from "@/lib/inbox/channel";
 
 export const metadata = { title: "Messages" };
@@ -203,19 +203,21 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   };
   const composeProps = { lines: lines.map((l) => ({ id: l.id, label: l.label })), templates, defaultFromEmail, isOwner: user.role === "OWNER" };
   const header = (
-    <>
-      <PageHeader
-        title="Messages"
-        description={BOX_TEXT[box].description}
-        actions={
-          <>
-            <NewMessageButton {...composeProps} {...NEW_MESSAGE[ch]} />
-            <QueueTabs active={box} toFile={toFile} toApprove={toApprove} channel={ch} />
-          </>
-        }
-      />
-      <ChannelSwitch active={ch} unread={channelUnread} hrefFor={(c) => `/inbox?${c === "phone" ? "ch=phone&" : ""}box=${box}`} />
-    </>
+    <MessagesHeader
+      channel={ch}
+      active={box}
+      description={BOX_TEXT[box].description}
+      stats={[
+        { label: "Unread", value: channelUnread[ch], href: `/inbox?${chq}tab=unread`, icon: MailOpen, hot: true },
+        { label: "To file", value: toFile, href: `/inbox?${chq}box=review`, icon: FolderInput },
+        { label: "To approve", value: toApprove, href: `/outbox${ch === "phone" ? "?ch=phone" : ""}`, icon: PenLine },
+      ]}
+      action={<NewMessageButton {...composeProps} {...NEW_MESSAGE[ch]} className={NEW_BUTTON} />}
+      toFile={toFile}
+      toApprove={toApprove}
+      channelUnread={channelUnread}
+      channelHref={(c) => `/inbox?${c === "phone" ? "ch=phone&" : ""}box=${box}`}
+    />
   );
   const searchForm = (
     <form className="flex gap-1 border-b border-border/70 p-2.5" role="search">
@@ -802,6 +804,8 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
 /** The default Messages view: one conversation per person/company, chat thread in the middle, client on the right. */
 type SearchParams = Awaited<PageProps<"/inbox">["searchParams"]>;
 const OUT_CHANNEL = { email: "EMAIL", phone: "SMS" } as const;
+/** The New button sits on the green header band, so it is white. */
+const NEW_BUTTON = "bg-white text-[#146432] shadow-card hover:bg-white/90";
 const NEW_MESSAGE = { email: { label: "New email", initial: { channel: "EMAIL" as const } }, phone: { label: "New text", initial: { channel: "SMS" as const } } };
 
 /**
@@ -853,6 +857,7 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       tabCounts: Object.fromEntries(
         CONV_TABS.map((t) => [t, t === "unread" ? scoped.reduce((n, r) => n + (r.key === selected?.key ? 0 : r.unread), 0) : filterConversations(all, view, t, taggedKeys).length]),
       ) as Record<ConvTab, number>,
+      unassigned: filterConversations(all, "unassigned", "all").length,
       selected,
       thread,
       panel: selected?.contactId && !protectedConv ? await loadContactPanel(tx, selected.contactId, now) : null,
@@ -869,20 +874,25 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
   });
   const composeProps = { lines: data.lines.map((l) => ({ id: l.id, label: l.label })), templates: data.templates, defaultFromEmail: data.defaultFromEmail, isOwner: user.role === "OWNER" };
   const what = ch === "phone" ? "texts and calls" : "emails";
+  const chq = ch === "phone" ? "ch=phone&" : "";
+  const viewq = view === "team" ? "" : `view=${view}&`;
   const header = (
-    <>
-      <PageHeader
-        title="Messages"
-        description={view === "mine" ? `Your ${what}: the ones you received and sent, and anything assigned to you.` : view === "unassigned" ? `${ch === "phone" ? "Texts and calls" : "Emails"} nobody is looking after yet.` : `Everyone's ${what}, one conversation per person or company.`}
-        actions={
-          <>
-            <NewMessageButton {...composeProps} {...NEW_MESSAGE[ch]} />
-            <QueueTabs active="conversations" toFile={data.toFile} toApprove={data.toApprove} channel={ch} />
-          </>
-        }
-      />
-      <ChannelSwitch active={ch} unread={data.channelUnread} hrefFor={(c) => (c === "phone" ? "/inbox?ch=phone" : "/inbox")} />
-    </>
+    <MessagesHeader
+      channel={ch}
+      active="conversations"
+      description={view === "mine" ? `Your ${what}: the ones you received and sent, and anything assigned to you.` : view === "unassigned" ? `${ch === "phone" ? "Texts and calls" : "Emails"} nobody is looking after yet.` : `Everyone's ${what}, one conversation per person or company.`}
+      stats={[
+        { label: "Unread", value: data.tabCounts.unread, href: `/inbox?${chq}${viewq}tab=unread`, icon: MailOpen, hot: true },
+        { label: "Needs reply", value: data.tabCounts.waiting, href: `/inbox?${chq}${viewq}tab=waiting`, icon: Reply },
+        { label: "Unassigned", value: data.unassigned, href: `/inbox?${chq}view=unassigned`, icon: UserRoundX },
+        { label: "To file", value: data.toFile, href: `/inbox?${chq}box=review`, icon: FolderInput },
+      ]}
+      action={<NewMessageButton {...composeProps} {...NEW_MESSAGE[ch]} className={NEW_BUTTON} />}
+      toFile={data.toFile}
+      toApprove={data.toApprove}
+      channelUnread={data.channelUnread}
+      channelHref={(c) => (c === "phone" ? "/inbox?ch=phone" : "/inbox")}
+    />
   );
   return (
     <ConversationsView

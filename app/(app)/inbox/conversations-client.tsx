@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, EyeOff, Mail, MessageSquare, Send } from "lucide-react";
+import { useRef, useState } from "react";
+import { EyeOff, Mail, MessageSquare, Send } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -26,7 +26,7 @@ export function SelectAll() {
 
 export type Channel = "SMS" | "EMAIL" | "INTERNAL";
 const META: Record<Channel, { label: string; icon: typeof Mail }> = {
-  SMS: { label: "SMS", icon: MessageSquare },
+  SMS: { label: "Text", icon: MessageSquare },
   EMAIL: { label: "Email", icon: Mail },
   INTERNAL: { label: "Internal comment", icon: EyeOff },
 };
@@ -56,28 +56,31 @@ export function ConversationComposer({
 }) {
   const available = (["SMS", "EMAIL", "INTERNAL"] as Channel[]).filter((c) => (c === "SMS" ? sms : c === "EMAIL" ? email : internal));
   const [channel, setChannel] = useState<Channel>(available.includes(initial) ? initial : (available[0] ?? "INTERNAL"));
-  const [menu, setMenu] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const close = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [menu]);
   if (!available.length) return <p className="p-3 text-sm text-muted-foreground">No phone or email on file to reply to.</p>;
-  const Icon = META[channel].icon;
   const others = members.filter((m) => m.id !== me);
 
   return (
     <ActionForm
       action={action}
-      className={cn("space-y-2 border-t p-3", channel === "INTERNAL" && "bg-amber-50/60 dark:bg-amber-950/20")}
+      className={cn("space-y-2 border-t bg-card p-3", channel === "INTERNAL" && "bg-amber-50/60 dark:bg-amber-950/20")}
       onSuccess={() => {
         if (box.current) box.current.value = "";
       }}
     >
       <input type="hidden" name="channel" value={channel} />
+      <div role="tablist" aria-label="Reply as" className="flex items-center gap-1">
+        {available.map((c) => {
+          const I = META[c].icon;
+          const on = channel === c;
+          return (
+            <button key={c} type="button" role="tab" aria-selected={on} onClick={() => (setChannel(c), box.current?.focus())} className={cn("flex h-7 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors", on ? (c === "INTERNAL" ? "bg-amber-200/80 text-amber-950 dark:bg-amber-900 dark:text-amber-100" : "bg-primary/10 text-primary") : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
+              <I className="size-3.5" aria-hidden />
+              {META[c].label}
+            </button>
+          );
+        })}
+      </div>
       {context.contactId && <input type="hidden" name="contactId" value={context.contactId} />}
       {context.jobId && <input type="hidden" name="jobId" value={context.jobId} />}
       {channel === "SMS" && sms && <input type="hidden" name="to" value={sms.to} />}
@@ -95,34 +98,14 @@ export function ConversationComposer({
         </NativeSelect>
       )}
       {channel === "SMS" && sms && sms.lines.length === 1 && <input type="hidden" name="fromLineId" value={sms.lines[0].id} />}
-      <div className="flex items-end gap-2 rounded-xl border bg-card p-1.5 shadow-xs focus-within:border-primary/50">
-        <div ref={menuRef} className="relative">
-          <button type="button" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label={`Channel: ${META[channel].label}`} className="flex h-8 items-center gap-1 rounded-lg px-2 text-primary hover:bg-muted">
-            <Icon className="size-4" />
-            <ChevronDown className="size-3 text-muted-foreground" />
-          </button>
-          {menu && (
-            <div role="menu" className="absolute bottom-10 left-0 z-20 w-52 rounded-xl bg-popover p-1 shadow-pop ring-1 ring-black/[0.08] dark:ring-white/10">
-              {available.map((c) => {
-                const I = META[c].icon;
-                return (
-                  <button key={c} type="button" role="menuitemradio" aria-checked={channel === c} onClick={() => (setChannel(c), setMenu(false), box.current?.focus())} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-muted">
-                    <I className="size-4 text-muted-foreground" />
-                    <span className="flex-1 text-left">{META[c].label}</span>
-                    {channel === c && <Check className="size-4 text-primary" />}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
+      <div className={cn("flex items-end gap-2 rounded-2xl border bg-card p-1.5 pl-3 shadow-xs focus-within:ring-3", channel === "INTERNAL" ? "border-amber-300 focus-within:ring-amber-200/60 dark:border-amber-800" : "focus-within:border-primary/50 focus-within:ring-primary/10")}>
         <textarea
           ref={box}
           name="body"
           rows={1}
           required
           maxLength={channel === "SMS" ? 1600 : 20000}
-          placeholder={channel === "INTERNAL" ? "Write an internal comment… only your team sees it" : `Type a message (${META[channel].label})`}
+          placeholder={channel === "INTERNAL" ? "Write an internal comment… only your team sees it" : channel === "SMS" ? "Type a text…" : "Type an email…"}
           aria-label="Message"
           className="max-h-40 min-h-8 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm outline-none field-sizing-content"
           onKeyDown={(e) => {
@@ -132,7 +115,7 @@ export function ConversationComposer({
             }
           }}
         />
-        <SubmitButton size="sm" className="h-8">
+        <SubmitButton size="sm" className="h-8 rounded-xl">
           <Send /> {channel === "INTERNAL" ? "Add" : "Send"}
         </SubmitButton>
       </div>
