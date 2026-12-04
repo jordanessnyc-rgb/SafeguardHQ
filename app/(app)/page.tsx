@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { and, count, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { Suspense } from "react";
-import { ArrowRight, Briefcase, CalendarClock, CalendarDays, Check, Circle, CircleCheck, ClipboardCheck, FlaskConical, HeartPulse, Hourglass, type LucideIcon, MailCheck, MapPin, Plus, Receipt, Rocket, Sprout, SquareCheckBig } from "lucide-react";
-import { EmptyDayArt, HeroArt } from "@/components/inbox/art";
+import { ArrowRight, Briefcase, CalendarClock, CalendarDays, Check, Circle, CircleCheck, FlaskConical, HeartPulse, Hourglass, type LucideIcon, MailCheck, MapPin, Plus, Receipt, Rocket, Sprout, SquareCheckBig } from "lucide-react";
+import { EmptyDayArt } from "@/components/inbox/art";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DashboardBox } from "@/components/dashboard-box";
 import { setTaskStatus } from "@/app/(app)/tasks/actions";
@@ -98,11 +98,11 @@ function AgendaList({ items }: { items: AgendaItem[] }) {
       </div>
     );
   return (
-    <ol className="relative space-y-1 before:absolute before:top-4 before:bottom-4 before:left-[5.4rem] before:w-px before:bg-border">
+    <ol className="relative space-y-1 before:absolute before:top-4 before:bottom-4 before:left-[5.75rem] before:w-px before:bg-border">
       {items.map((it) => {
         const K = AGENDA_KIND[it.kind];
         return (
-          <li key={it.key} className="group relative flex items-center gap-3 rounded-xl py-2 pr-2 hover:bg-muted/50">
+          <li key={it.key} className="group relative flex items-center gap-3 rounded-2xl py-2.5 pr-2 hover:bg-muted/50">
             <span className="w-16 shrink-0 text-right text-xs leading-5 font-semibold text-foreground/80 tabular-nums">{agendaTime(it.minutes)}</span>
             <span aria-hidden className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full shadow-xs ring-4 ring-card", K.className)}>
               <K.icon className="size-4" />
@@ -205,81 +205,125 @@ export default async function Dashboard() {
   const mainTotal = bars.reduce((n, b) => n + b.n, 0);
   const staleStages = bars.filter((b) => b.stale).length;
 
+  // The ring on the summary card: one arc per "Needs you" box, sized by how many items it holds.
+  const R = 52;
+  const C = 2 * Math.PI * R;
+  const ringParts = groups.filter((g) => g.items.length > 0);
+  let ringAt = 0;
+  const arcs = ringParts.map((g, i) => {
+    const len = (g.items.length / needsCount) * C;
+    const arc = { key: g.key, len: Math.max(len - (ringParts.length > 1 ? 5 : 0), 1), at: ringAt, late: g.items.some((n) => n.late), shade: 1 - (i % 3) * 0.22 };
+    ringAt += len;
+    return arc;
+  });
+  const TILE = "rounded-3xl bg-card shadow-card ring-1 ring-black/[0.04] dark:ring-white/10";
+
   return (
-    <>
-      <header className="relative mb-5 overflow-hidden rounded-2xl bg-linear-to-br from-[#0d4423] via-[#146432] to-[#3f7a34] text-white shadow-raised">
-        <HeroArt className="pointer-events-none absolute inset-y-0 right-0 h-full w-full" />
-        <div className="relative space-y-4 px-5 py-5 sm:px-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium tracking-wide text-white/70 uppercase">{new Date().toLocaleDateString("en-US", { timeZone: TZ, weekday: "long", month: "long", day: "numeric" })}</p>
-              <h1 className="mt-0.5 text-2xl leading-tight font-semibold tracking-tight sm:text-[1.75rem]">{greeting}{first ? `, ${first}` : ""}</h1>
-              <p className="mt-1 text-sm text-white/80">
-                {d.stops.length === 0 ? "No visits today" : `${d.stops.length} ${d.stops.length === 1 ? "visit" : "visits"} today`}
-                {" · "}
-                {needsCount === 0 ? "nothing waiting on you" : `${needsCount} ${needsCount === 1 ? "thing needs" : "things need"} you`}
-              </p>
+    <div>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-12">
+        {/* ---------- summary ---------- */}
+        <section className="relative overflow-hidden rounded-3xl bg-[#0c1f14] p-6 text-white shadow-raised col-span-2 min-w-0 lg:col-span-5">
+          <div aria-hidden className="pointer-events-none absolute -top-24 -right-20 size-72 rounded-full bg-[#2f9e57] opacity-40 blur-3xl" />
+          <div aria-hidden className="pointer-events-none absolute -bottom-28 -left-16 size-64 rounded-full bg-[#50823C] opacity-30 blur-3xl" />
+          <div className="relative flex h-full flex-col gap-6">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-white/80 ring-1 ring-white/10">
+                  <CalendarDays className="size-3.5" aria-hidden />
+                  {new Date().toLocaleDateString("en-US", { timeZone: TZ, weekday: "long", month: "short", day: "numeric" })}
+                </p>
+                <h1 className="mt-4 text-3xl leading-[1.1] font-semibold tracking-tight text-balance">{greeting}{first ? `, ${first}` : ""}</h1>
+                <p className="mt-2 text-sm text-white/65">
+                  {d.stops.length === 0 ? "No visits today" : `${d.stops.length} ${d.stops.length === 1 ? "visit" : "visits"} today`}
+                  {needsCount === 0 ? ", and nothing is waiting on you." : `, and ${needsCount} ${needsCount === 1 ? "thing needs" : "things need"} you.`}
+                </p>
+              </div>
+              <div className="relative size-28 shrink-0" role="img" aria-label={`${needsCount} waiting on you`}>
+                <svg viewBox="0 0 120 120" className="size-full -rotate-90">
+                  <circle cx="60" cy="60" r={R} fill="none" stroke="white" strokeOpacity="0.1" strokeWidth="10" />
+                  {needsCount === 0 ? (
+                    <circle cx="60" cy="60" r={R} fill="none" stroke="#6fcf8b" strokeWidth="10" />
+                  ) : (
+                    arcs.map((a) => (
+                      <circle key={a.key} cx="60" cy="60" r={R} fill="none" stroke={a.late ? "#f5b942" : "#6fcf8b"} strokeOpacity={a.late ? 1 : a.shade} strokeWidth="10" strokeLinecap="round" strokeDasharray={`${a.len} ${C - a.len}`} strokeDashoffset={-a.at} />
+                    ))
+                  )}
+                </svg>
+                <span className="absolute inset-0 flex flex-col items-center justify-center">
+                  {needsCount === 0 ? <Check className="size-8 text-[#6fcf8b]" aria-hidden /> : <span className="text-3xl leading-none font-semibold tabular-nums">{needsCount}</span>}
+                  <span className="mt-1 text-[10px] font-medium tracking-wide text-white/55 uppercase">{needsCount === 0 ? "All clear" : "To do"}</span>
+                </span>
+              </div>
             </div>
-            <div className="flex gap-2">
-              <Link href="/properties/new" className={cn(buttonVariants({ variant: "outline" }), "border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white")}>New property</Link>
-              <Link href="/jobs/new" className={cn(buttonVariants(), "bg-white text-[#146432] shadow-card hover:bg-white/90")}><Plus /> New job</Link>
+            <div className="mt-auto flex flex-wrap gap-2">
+              <Link href="/jobs/new" className={cn(buttonVariants(), "rounded-full bg-white px-4 text-[#0c1f14] hover:bg-white/90")}><Plus /> New job</Link>
+              <Link href="/properties/new" className={cn(buttonVariants({ variant: "outline" }), "rounded-full border-white/20 bg-white/5 px-4 text-white hover:bg-white/15 hover:text-white")}>New property</Link>
+              <Link href={`/schedule?view=day&date=${today}`} className={cn(buttonVariants({ variant: "ghost" }), "rounded-full px-3 text-white/75 hover:bg-white/10 hover:text-white")}>Calendar <ArrowRight /></Link>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {tiles.map(({ k, v, href, icon: Icon }) => (
-              <Link key={k} href={href} className="group flex items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 ring-1 ring-white/15 backdrop-blur-sm transition-colors hover:bg-white/20">
-                <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/15"><Icon className="size-4.5" /></span>
-                <span className="min-w-0">
-                  <span className="block text-2xl leading-7 font-semibold tabular-nums">{v}</span>
-                  <span className="block truncate text-xs text-white/75">{k}</span>
-                </span>
-                <ArrowRight aria-hidden className="ml-auto hidden size-4 shrink-0 text-white/50 transition-transform group-hover:translate-x-0.5 sm:block" />
-              </Link>
+        </section>
+
+        {/* ---------- needs you ---------- */}
+        <section className={cn(TILE, "col-span-2 min-w-0 p-4 lg:col-span-7")}>
+          <div className="mb-1 flex items-baseline justify-between px-2.5 pt-1">
+            <h2 className="font-semibold tracking-tight">Needs you</h2>
+            <span className="text-xs text-muted-foreground">{needsCount === 0 ? "Nothing waiting" : `${needsCount} waiting`}</span>
+          </div>
+          <div className="grid grid-cols-1 gap-x-3 sm:grid-cols-2">
+            {setupLeft > 0 && (
+              <DashboardBox
+                variant="row"
+                title="Finish setting up"
+                icon={<Rocket />}
+                count={setupLeft}
+                countLabel={`${d.setup.length - setupLeft} of ${d.setup.length} done`}
+                description="This box goes away when everything is set."
+                progress={(d.setup.length - setupLeft) / d.setup.length}
+                tone="primary"
+              >
+                <ul className="divide-y">
+                  {d.setup.map((i) => (
+                    <li key={i.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 sm:flex-nowrap">
+                      {i.done ? <CircleCheck className="size-4 shrink-0 text-primary" aria-label="Done" /> : <Circle className="size-4 shrink-0 text-muted-foreground" aria-label="To do" />}
+                      <span className={cn("min-w-0 flex-1 basis-56 sm:basis-auto", i.done && "text-muted-foreground line-through")}>
+                        <span className="block text-sm font-medium">{i.title}</span>
+                        {!i.done && <span className="block text-xs text-muted-foreground">{i.why}</span>}
+                      </span>
+                      {!i.done && i.href && (
+                        <Link href={i.href} className={buttonVariants({ size: "sm", variant: "outline" })}>{i.action ?? "Open"}</Link>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </DashboardBox>
+            )}
+            {groups.map((g) => (
+              <DashboardBox key={g.key} variant="row" title={g.title} icon={<g.icon />} count={g.items.length} preview={g.items[0]?.title} description={g.description} tone={g.items.some((n) => n.late) ? "warn" : "default"}>
+                <NeedsList items={g.items} />
+              </DashboardBox>
             ))}
           </div>
-        </div>
-      </header>
+        </section>
 
-      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold"><ClipboardCheck className="size-4 text-primary" aria-hidden /> Needs you</h2>
-      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))]">
-        {setupLeft > 0 && (
-          <DashboardBox
-            title="Finish setting up"
-            icon={<Rocket />}
-            count={setupLeft}
-            countLabel={`${d.setup.length - setupLeft} of ${d.setup.length} done · ${setupLeft} left`}
-            description="This box goes away when everything is set."
-            progress={(d.setup.length - setupLeft) / d.setup.length}
-            tone="primary"
-          >
-            <ul className="divide-y">
-              {d.setup.map((i) => (
-                <li key={i.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 sm:flex-nowrap">
-                  {i.done ? <CircleCheck className="size-4 shrink-0 text-primary" aria-label="Done" /> : <Circle className="size-4 shrink-0 text-muted-foreground" aria-label="To do" />}
-                  <span className={cn("min-w-0 flex-1 basis-56 sm:basis-auto", i.done && "text-muted-foreground line-through")}>
-                    <span className="block text-sm font-medium">{i.title}</span>
-                    {!i.done && <span className="block text-xs text-muted-foreground">{i.why}</span>}
-                  </span>
-                  {!i.done && i.href && (
-                    <Link href={i.href} className={buttonVariants({ size: "sm", variant: "outline" })}>{i.action ?? "Open"}</Link>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </DashboardBox>
-        )}
-        {groups.map((g) => (
-          <DashboardBox key={g.key} title={g.title} icon={<g.icon />} count={g.items.length} preview={g.items[0]?.title} description={g.description} tone={g.items.some((n) => n.late) ? "warn" : "default"}>
-            <NeedsList items={g.items} />
-          </DashboardBox>
+        {/* ---------- totals ---------- */}
+        {tiles.map(({ k, v, href, icon: Icon }) => (
+          <Link key={k} href={href} className={cn(TILE, "group col-span-1 flex min-w-0 flex-col gap-3 p-4 transition-all sm:p-5 hover:-translate-y-0.5 hover:shadow-raised lg:col-span-3")}>
+            <span className="flex items-center justify-between">
+              <span className="text-sm text-muted-foreground">{k}</span>
+              <span aria-hidden className="flex size-8 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors group-hover:bg-primary group-hover:text-primary-foreground"><Icon className="size-4" /></span>
+            </span>
+            <span className="flex items-end justify-between">
+              <span className="text-4xl leading-none font-semibold tracking-tight tabular-nums">{v}</span>
+              <ArrowRight aria-hidden className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+            </span>
+          </Link>
         ))}
-      </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="panel min-w-0 p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-primary" aria-hidden /> Today&apos;s schedule</h2>
-            <Link href={`/schedule?view=day&date=${today}`} className="text-sm font-medium text-primary hover:underline">Open calendar</Link>
+        {/* ---------- schedule ---------- */}
+        <section className={cn(TILE, "col-span-2 min-w-0 p-5 sm:p-6 lg:col-span-5")}>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-semibold tracking-tight">Today&apos;s schedule</h2>
+            <Link href={`/schedule?view=day&date=${today}`} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Open calendar <ArrowRight className="size-3.5" aria-hidden /></Link>
           </div>
           <div className="text-sm">
             <Suspense
@@ -298,38 +342,44 @@ export default async function Dashboard() {
           </div>
         </section>
 
+        {/* ---------- jobs by stage ---------- */}
         {main && (
-          <section className="panel min-w-0 p-5">
-            <div className="mb-1 flex items-center justify-between">
-              <h2 className="flex items-center gap-2 font-semibold"><Briefcase className="size-4 text-primary" aria-hidden /> Jobs by stage</h2>
-              <Link href={`/jobs?view=board&pipeline=${main.key}`} className="text-sm font-medium text-primary hover:underline">Open board</Link>
+          <section className={cn(TILE, "col-span-2 min-w-0 p-5 sm:p-6 lg:col-span-7")}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold tracking-tight">Jobs by stage</h2>
+              <Link href={`/jobs?view=board&pipeline=${main.key}`} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">Open board <ArrowRight className="size-3.5" aria-hidden /></Link>
             </div>
-            <p className="mb-3 text-xs text-muted-foreground">
+            <p className="mt-0.5 text-xs text-muted-foreground">
               {main.name} · {mainTotal} open{staleStages > 0 && <span className="font-medium text-amber-700 dark:text-amber-400"> · {staleStages} {staleStages === 1 ? "stage has" : "stages have"} a stale job</span>}
             </p>
-            {/* One strip for the whole pipeline: each stage's share of the open jobs. */}
-            {mainTotal > 0 && (
-              <div className="mb-4 flex h-3 gap-0.5 overflow-hidden rounded-full" aria-hidden>
-                {bars.filter((b) => b.n > 0).map((b) => (
-                  <span key={b.key} title={`${b.name}: ${b.n}`} className={cn("h-full first:rounded-l-full last:rounded-r-full", b.stale ? "bg-amber-500" : "bg-primary")} style={{ flexGrow: b.n, opacity: b.stale ? 1 : 0.55 + 0.45 * (b.n / maxBar) }} />
-                ))}
-              </div>
-            )}
-            <div className="space-y-0.5 text-xs">
+            {/* A column per stage, left to right in pipeline order. */}
+            <div className="mt-5 hidden items-stretch gap-2 min-[1400px]:flex">
               {bars.map((b) => (
-                <Link key={b.key} href={`/jobs?view=list&stage=${b.key}`} className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-muted/60" aria-label={`${b.name}: ${b.n} jobs${b.stale ? ", some stale" : ""}`}>
-                  <span className={cn("w-28 shrink-0 truncate", b.n === 0 && "text-muted-foreground")}>{b.name}</span>
-                  <span className="h-2.5 flex-1 rounded-full bg-muted">
-                    <span className={cn("block h-2.5 rounded-full", b.stale ? "bg-linear-to-r from-amber-400 to-amber-500" : "bg-linear-to-r from-(--brand-sage) to-primary")} style={{ width: `${(b.n / maxBar) * 100}%` }} />
+                <Link key={b.key} href={`/jobs?view=list&stage=${b.key}`} title={`${b.name}: ${b.n}`} aria-label={`${b.name}: ${b.n} jobs${b.stale ? ", some stale" : ""}`} className="group flex min-w-0 flex-1 flex-col items-center gap-1.5">
+                  <span className={cn("text-xs font-semibold tabular-nums", b.n === 0 && "font-normal text-muted-foreground/60")}>{b.n}</span>
+                  <span className="flex h-28 w-full items-end rounded-xl bg-muted/70 p-1 transition-colors group-hover:bg-muted">
+                    <span className={cn("block w-full rounded-lg", b.n === 0 ? "bg-transparent" : b.stale ? "bg-linear-to-t from-amber-500 to-amber-300" : "bg-linear-to-t from-primary to-[#58b174]")} style={{ height: `${Math.max((b.n / maxBar) * 100, b.n ? 14 : 0)}%` }} />
                   </span>
-                  <span className={cn("w-6 text-right font-semibold tabular-nums", b.n === 0 && "font-normal text-muted-foreground")}>{b.n}</span>
+                  <span className={cn("h-8 w-full text-center text-[10px] leading-tight", b.n === 0 ? "text-muted-foreground/70" : "text-foreground/80")}>{b.name}</span>
                 </Link>
               ))}
             </div>
-            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><span aria-hidden className="size-2 rounded-full bg-amber-500" /> Amber = at least one job past its stale limit.</p>
+            {/* Narrower screens have no room for twelve labelled columns: one slim bar per stage instead. */}
+            <div className="mt-4 space-y-0.5 text-xs min-[1400px]:hidden">
+              {bars.map((b) => (
+                <Link key={b.key} href={`/jobs?view=list&stage=${b.key}`} className="flex items-center gap-2 py-1" aria-label={`${b.name}: ${b.n} jobs${b.stale ? ", some stale" : ""}`}>
+                  <span className={cn("w-28 shrink-0 truncate", b.n === 0 && "text-muted-foreground")}>{b.name}</span>
+                  <span className="h-2.5 flex-1 rounded-full bg-muted">
+                    <span className={cn("block h-2.5 rounded-full", b.stale ? "bg-amber-500" : "bg-primary")} style={{ width: `${(b.n / maxBar) * 100}%` }} />
+                  </span>
+                  <span className={cn("w-5 text-right font-semibold tabular-nums", b.n === 0 && "font-normal text-muted-foreground")}>{b.n}</span>
+                </Link>
+              ))}
+            </div>
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><span aria-hidden className="size-2 rounded-full bg-amber-500" /> Amber = at least one job past its stale limit.</p>
           </section>
         )}
       </div>
-    </>
+    </div>
   );
 }
