@@ -8,7 +8,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { mentionedIds, splitMentions } from "@/lib/team/mentions";
 import { loadContactPanel } from "@/lib/team/contact-panel";
-import { filterConversations, listConversations, loadThread, markConversationRead, toggleStar } from "@/lib/team/conversations";
+import { filterConversations, listConversations, loadThread, markConversationRead, toggleStar, unreadByChannel } from "@/lib/team/conversations";
 import { loadTagged, markMentionsSeen } from "@/lib/inbox/flags";
 import { conversationKey, keySql, addInternalNote, assignConversation, notesFor, postTeamMessage, teamMembers, unreadForNav, viewWhere } from "@/lib/team/inbox";
 import { createUser, hasTestDb, pgError, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
@@ -163,22 +163,22 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
       { type: "SMS", direction: "OUTBOUND", contactId: c.id, toAddress: "+19295550177", body: "Hi Toby!", occurredAt: new Date(Date.now() - 30_000) },
       { type: "SMS", direction: "INBOUND", contactId: c.id, fromAddress: "+19295550177", body: "Stop", occurredAt: new Date() },
     ]);
-    let rows = await va.as((tx) => listConversations(tx, { me: va.id }));
+    let rows = await va.as((tx) => listConversations(tx, { me: va.id, channel: "phone" }));
     const toby = rows.find((r) => r.key === key)!;
     expect(toby).toMatchObject({ firstName: "Toby", unread: 2, starred: false, snippet: "Stop" });
     expect(rows.filter((r) => r.key === key)).toHaveLength(1);
     expect(filterConversations(rows, "team", "unread").map((r) => r.key)).toContain(key);
 
     await va.as(async (tx) => {
-      await markConversationRead(tx, va.id, [key]);
+      await markConversationRead(tx, va.id, [key], "phone");
       expect(await toggleStar(tx, va.id, key)).toBe(true);
     });
-    rows = await va.as((tx) => listConversations(tx, { me: va.id }));
+    rows = await va.as((tx) => listConversations(tx, { me: va.id, channel: "phone" }));
     expect(rows.find((r) => r.key === key)).toMatchObject({ unread: 0, starred: true });
     expect(filterConversations(rows, "team", "recent").map((r) => r.key)).toEqual([key]);
     expect(filterConversations(rows, "team", "starred").map((r) => r.key)).toEqual([key]);
     // Stars and reads are personal.
-    const theirs = await va2.as((tx) => listConversations(tx, { me: va2.id }));
+    const theirs = await va2.as((tx) => listConversations(tx, { me: va2.id, channel: "phone" }));
     expect(theirs.find((r) => r.key === key)).toMatchObject({ unread: 2, starred: false });
     expect(await va2.as((tx) => tx.select().from(s.conversationStars))).toHaveLength(0);
   });
@@ -188,8 +188,51 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
     const [m1] = await t.db.insert(s.activities).values({ type: "EMAIL_IN", direction: "INBOUND", contactId: c.id, subject: "Credit", body: "What's the credit?", occurredAt: new Date(Date.now() - 120_000) }).returning();
     await va.as(async (tx) => addInternalNote(tx, { activity: m1, body: "Check with Jordan", author: { id: va.id, name: "Maria Lopez" }, members: await teamMembers(tx) }));
     await t.db.insert(s.activities).values({ type: "EMAIL_OUT", direction: "OUTBOUND", contactId: c.id, subject: "Re: Credit", body: "It's $200", occurredAt: new Date(Date.now() + 60_000) });
-    const thread = await owner.as((tx) => loadThread(tx, `c:${c.id}`));
+    const thread = await owner.as((tx) => loadThread(tx, `c:${c.id}`, "email"));
     expect(thread.map((i) => (i.kind === "note" ? `note:${i.body}` : i.a.subject))).toEqual(["Credit", "note:Check with Jordan", "Re: Credit"]);
+  });
+
+  it("email and phone are separate: lists, threads, unread counts and read markers", async () => {
+    const [c] = await t.db.insert(s.contacts).values({ firstName: "Split", lastName: "Channel", phones: ["+19295550188"], emails: ["split@both.test"] }).returning();
+    const key = `c:${c.id}`;
+    const ago = (min: number) => new Date(Date.now() - min * 60_000);
+    await t.db.insert(s.activities).values([
+      { type: "EMAIL_IN", direction: "INBOUND", contactId: c.id, fromAddress: "split@both.test", subject: "Quote?", body: "Email one", occurredAt: ago(50) },
+      { type: "EMAIL_IN", direction: "INBOUND", contactId: c.id, fromAddress: "split@both.test", subject: "Re: Quote?", body: "Email two", occurredAt: ago(40) },
+      { type: "SMS", direction: "INBOUND", contactId: c.id, fromAddress: "+19295550188", body: "Text one", occurredAt: ago(30) },
+      { type: "CALL", direction: "INBOUND", contactId: c.id, fromAddress: "+19295550188", body: null, occurredAt: ago(20) },
+    ]);
+    const lists = () =>
+      va.as(async (tx) => ({
+        email: (await listConversations(tx, { me: va.id, channel: "email" })).find((r) => r.key === key),
+        phone: (await listConversations(tx, { me: va.id, channel: "phone" })).find((r) => r.key === key),
+        unread: await unreadByChannel(tx, va.id),
+      }));
+    const before = await lists();
+    // The same person is one row on each side, built only from that side's messages.
+    expect(before.email).toMatchObject({ unread: 2, lastType: "EMAIL_IN", snippet: "Email two" });
+    expect(before.phone).toMatchObject({ unread: 2, lastType: "CALL" });
+
+    const threads = await va.as(async (tx) => ({ email: await loadThread(tx, key, "email"), phone: await loadThread(tx, key, "phone") }));
+    const types = (th: typeof threads.email) => th.flatMap((i) => (i.kind === "message" ? [i.a.type] : []));
+    expect(types(threads.email)).toEqual(["EMAIL_IN", "EMAIL_IN"]);
+    expect(types(threads.phone)).toEqual(["SMS", "CALL"]);
+
+    // Reading the emails leaves the texts and calls unread, and the totals follow.
+    await va.as((tx) => markConversationRead(tx, va.id, [key], "email"));
+    const after = await lists();
+    expect(after.email?.unread).toBe(0);
+    expect(after.phone?.unread).toBe(2);
+    expect(after.unread.email).toBe(before.unread.email - 2);
+    expect(after.unread.phone).toBe(before.unread.phone);
+
+    // A read marker saved before the split (no channel suffix) counts for both sides.
+    await t.db.insert(s.conversationReads).values({ userId: va2.id, conversationKey: key, lastReadAt: new Date() });
+    const legacy = await va2.as(async (tx) => [
+      (await listConversations(tx, { me: va2.id, channel: "email" })).find((r) => r.key === key)?.unread,
+      (await listConversations(tx, { me: va2.id, channel: "phone" })).find((r) => r.key === key)?.unread,
+    ]);
+    expect(legacy).toEqual([0, 0]);
   });
 
   it("RLS: field staff see nothing; you can't post as someone else or read others' notifications", async () => {
@@ -217,7 +260,7 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
     await owner.as((tx) => addInternalNote(tx, { activity: stranger, body: "@Maria can you call them?", author: { id: owner.id, name: "Jordan Adhami" }, members }));
     const tabs = async () =>
       va.as(async (tx) => {
-        const all = await listConversations(tx, { me: va.id });
+        const all = await listConversations(tx, { me: va.id, channel: "email" });
         const tg = await loadTagged(tx, va.id);
         const keys = new Set(tg.unseen.length ? (await tx.select({ key: keySql }).from(s.activities).where(inArray(s.activities.id, tg.unseen))).map((r) => r.key) : []);
         return { unknown: filterConversations(all, "team", "unknown").map((r) => r.key), mentions: filterConversations(all, "team", "mentions", keys).map((r) => r.key) };

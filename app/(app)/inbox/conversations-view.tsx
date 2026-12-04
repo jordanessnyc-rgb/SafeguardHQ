@@ -15,6 +15,7 @@ import type { Member } from "@/lib/team/mentions";
 import { cn } from "@/lib/utils";
 import { AssignForm } from "./assign-form";
 import { ConversationComposer, SelectAll, type Channel } from "./conversations-client";
+import type { MsgChannel } from "@/lib/inbox/channel";
 import { assignConversationAction, markReadAction, sendInConversationAction, toggleStarAction } from "./team-actions";
 import { addMessageTaskAction } from "./side-actions";
 import { ActionForm, SubmitButton } from "@/components/forms";
@@ -94,6 +95,8 @@ export type ConversationsViewProps = {
   lines: { id: string; label: string; lineKey: string }[];
   defaultFromEmail: string;
   now: Date;
+  /** Email, or Phone & texts: this view only ever shows one. */
+  channel: MsgChannel;
 };
 
 /** Messages as conversations: list (left), chat thread (middle), client panel (right). */
@@ -101,6 +104,7 @@ export function ConversationsView(p: ConversationsViewProps) {
   const { rows, view, tab, q, selected, thread, members, me, now } = p;
   const href = (o: { view?: InboxView; tab?: ConvTab; c?: string | null }) => {
     const sp = new URLSearchParams();
+    if (p.channel === "phone") sp.set("ch", "phone");
     const v = o.view ?? view;
     const t = o.tab ?? tab;
     if (v !== "team") sp.set("view", v);
@@ -119,7 +123,7 @@ export function ConversationsView(p: ConversationsViewProps) {
   const phone = selected?.address?.startsWith("+") ? selected.address : (p.panel?.contact.phones[0] ?? null);
   const emailTo = selected?.address?.includes("@") ? selected.address : (p.panel?.contact.emails[0] ?? null);
   const smsLine = last?.channelLine ? p.lines.find((l) => l.lineKey === last.channelLine) : undefined;
-  const initialChannel: Channel = last?.type === "SMS" || last?.type === "CALL" ? "SMS" : "EMAIL";
+  const initialChannel: Channel = p.channel === "phone" ? "SMS" : "EMAIL";
 
   // Thread grouped by day.
   const days: { key: string; label: string; items: ThreadItem[] }[] = [];
@@ -151,6 +155,7 @@ export function ConversationsView(p: ConversationsViewProps) {
               </div>
             </details>
             <form role="search" className="w-36">
+              {p.channel === "phone" && <input type="hidden" name="ch" value="phone" />}
               {view !== "team" && <input type="hidden" name="view" value={view} />}
               {tab !== "all" && <input type="hidden" name="tab" value={tab} />}
               <input name="q" type="search" defaultValue={q} placeholder="Search" aria-label="Search conversations" className="h-8 w-full rounded-lg border bg-card px-2.5 text-sm outline-none focus:border-primary/50" />
@@ -170,6 +175,7 @@ export function ConversationsView(p: ConversationsViewProps) {
             ))}
           </div>
           <form action={markReadAction} className="flex min-h-0 flex-1 flex-col">
+            <input type="hidden" name="ch" value={p.channel} />
             <div className="flex items-center justify-between border-b px-3 py-2">
               <SelectAll />
               <button type="submit" className="text-xs font-medium text-primary hover:underline">Mark as read</button>
@@ -319,8 +325,8 @@ export function ConversationsView(p: ConversationsViewProps) {
                 <ConversationComposer
                   action={sendInConversationAction.bind(null, last!.id)}
                   initial={initialChannel}
-                  sms={phone && p.lines.length ? { to: phone, lines: p.lines, defaultLineId: smsLine?.id } : null}
-                  email={emailTo ? { to: emailTo, fromEmail: p.defaultFromEmail, subject: lastInboundEmail?.subject ? (/^re:/i.test(lastInboundEmail.subject) ? lastInboundEmail.subject : `Re: ${lastInboundEmail.subject}`) : "", inReplyTo: lastInboundEmail?.externalId ?? null } : null}
+                  sms={p.channel === "phone" && phone && p.lines.length ? { to: phone, lines: p.lines, defaultLineId: smsLine?.id } : null}
+                  email={p.channel === "email" && emailTo ? { to: emailTo, fromEmail: p.defaultFromEmail, subject: lastInboundEmail?.subject ? (/^re:/i.test(lastInboundEmail.subject) ? lastInboundEmail.subject : `Re: ${lastInboundEmail.subject}`) : "", inReplyTo: lastInboundEmail?.externalId ?? null } : null}
                   internal
                   members={members}
                   me={me}

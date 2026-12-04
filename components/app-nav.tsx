@@ -38,12 +38,13 @@ function NavLinks({ isOwner, ai, counts, onNavigate }: { isOwner: boolean; ai: b
         <div key={g.label} className="flex flex-col gap-0.5">
           {!g.secondary && <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase">{g.label}</div>}
           {g.items.map(({ href, label, icon: Icon, count, urgent }) => {
-            const active = isActive(path, href) || (href === "/properties" && ["/contacts", "/organizations"].some((p) => isActive(path, p))) || (href === "/inbox" && isActive(path, "/outbox"));
-            const n = href === "/inbox" ? counts.inbox + counts.outbox : count ? counts[count] : 0;
+            // One highlight at a time: People and Companies have their own links under More tools.
+            const active = isActive(path, href) || (href === "/inbox" && isActive(path, "/outbox"));
+            const n = count ? counts[count] : 0;
             return (
               <Link
                 key={href}
-                href={href === "/inbox" && !counts.inbox && counts.outbox > 0 ? "/outbox" : href}
+                href={href}
                 onClick={onNavigate}
                 aria-current={active ? "page" : undefined}
                 aria-label={n ? `${label}, ${n} waiting` : undefined}
@@ -159,15 +160,16 @@ export function SideNav({ isOwner, ai, counts, name, role }: { isOwner: boolean;
 const TABS = [
   { href: "/", label: "Today", icon: Home },
   { href: "/jobs", label: "Jobs", icon: ClipboardList },
-  { href: "/schedule", label: "Calendar", icon: CalendarDays },
+  // Phones open the calendar on today's Day view (a week doesn't fit; see schedule/phone-day-view.tsx).
+  { href: "/schedule", to: "/schedule?view=day", label: "Calendar", icon: CalendarDays },
   { href: "/inbox", label: "Messages", icon: Inbox, also: ["/outbox"] },
-];
+] as { href: string; to?: string; label: string; icon: typeof Home; also?: string[] }[];
 
 /** Phone layout: a slim top bar plus a bottom tab bar; everything else lives under "More". */
 export function MobileNav({ isOwner, ai, counts, name, role }: { isOwner: boolean; ai: boolean; counts: NavCounts; name: string; role: string }) {
   const path = usePathname();
   const [more, setMore] = useState(false);
-  const queue = counts.inbox + counts.outbox;
+  const queue = counts.inbox; // unread emails + texts, as on the Messages page
   return (
     <>
       <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-sidebar/95 px-4 py-2 backdrop-blur md:hidden">
@@ -181,15 +183,15 @@ export function MobileNav({ isOwner, ai, counts, name, role }: { isOwner: boolea
         </div>
       </header>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        {TABS.map(({ href, label, icon: Icon, also }) => {
+        {TABS.map(({ href, to, label, icon: Icon, also }) => {
           const active = isActive(path, href) || also?.some((a) => isActive(path, a));
           const n = href === "/inbox" ? queue : 0;
           return (
             <Link
               key={href}
-              href={href === "/inbox" && !counts.inbox && counts.outbox > 0 ? "/outbox" : href}
+              href={to ?? href}
               aria-current={active ? "page" : undefined}
-              aria-label={n ? `${label}, ${n} waiting` : undefined}
+              aria-label={n ? `${label}, ${n} unread` : undefined}
               className={cn("relative flex h-14 flex-col items-center justify-center gap-0.5 text-[11px]", active ? "font-semibold text-primary" : "text-muted-foreground")}
             >
               <Icon className="size-5" aria-hidden />

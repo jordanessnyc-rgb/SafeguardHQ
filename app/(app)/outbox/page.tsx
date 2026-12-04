@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,14 +13,21 @@ import { fmtDate, personName, titleCase } from "@/lib/labels";
 import { formatPhone } from "@/lib/phone";
 import { QueueKeyboard, QueueTabs } from "@/components/review-queue";
 import { inboxReviewWhere } from "@/lib/queues";
+import { ChannelSwitch } from "@/components/inbox/channel-switch";
+import { CHANNEL_TYPES, isChannel, type MsgChannel } from "@/lib/inbox/channel";
+import { unreadByChannel } from "@/lib/team/conversations";
 import { approveAndSend, discardMessage } from "../comms/actions";
 
 export const metadata = { title: "Messages · Drafts & approvals" };
 
 /** CLAUDE.md rule 6: nothing goes to a client until someone approves it here (unless auto-send is on). */
-export default async function OutboxPage() {
+export default async function OutboxPage({ searchParams }: PageProps<"/outbox">) {
   const user = await requireStaff();
-  const { pending, recent, toFile } = await user.db(async (tx) => {
+  const sp = await searchParams;
+  // Drafts are split like the rest of Messages: emails, or texts from the phone system.
+  const ch: MsgChannel = isChannel(sp.ch) ? sp.ch : "email";
+  const ofChannel = eq(s.outboundMessages.channel, ch === "phone" ? "SMS" : "EMAIL");
+  const { pending, recent, toFile, channelUnread } = await user.db(async (tx) => {
     const cols = { m: s.outboundMessages, contact: { firstName: s.contacts.firstName, lastName: s.contacts.lastName, id: s.contacts.id }, jobNumber: s.jobs.jobNumber, jobId: s.jobs.id, line: s.phoneLines.label };
     const q = () =>
       tx
@@ -30,9 +37,10 @@ export default async function OutboxPage() {
         .leftJoin(s.jobs, eq(s.jobs.id, s.outboundMessages.jobId))
         .leftJoin(s.phoneLines, eq(s.phoneLines.id, s.outboundMessages.fromLineId));
     return {
-      pending: await q().where(inArray(s.outboundMessages.status, ["DRAFT", "FAILED", "APPROVED", "SENDING"])).orderBy(desc(s.outboundMessages.createdAt)),
-      recent: await q().where(inArray(s.outboundMessages.status, ["SENT", "DISCARDED"])).orderBy(desc(s.outboundMessages.updatedAt)).limit(30),
-      toFile: (await tx.select({ n: count() }).from(s.activities).where(inboxReviewWhere))[0].n,
+      pending: await q().where(and(inArray(s.outboundMessages.status, ["DRAFT", "FAILED", "APPROVED", "SENDING"]), ofChannel)).orderBy(desc(s.outboundMessages.createdAt)),
+      recent: await q().where(and(inArray(s.outboundMessages.status, ["SENT", "DISCARDED"]), ofChannel)).orderBy(desc(s.outboundMessages.updatedAt)).limit(30),
+      toFile: (await tx.select({ n: count() }).from(s.activities).where(and(inboxReviewWhere, inArray(s.activities.type, [...CHANNEL_TYPES[ch]]))))[0].n,
+      channelUnread: await unreadByChannel(tx, user.id),
     };
   });
 
@@ -40,11 +48,12 @@ export default async function OutboxPage() {
     <>
       <PageHeader
         title="Messages"
-        description="Review saved drafts and failed sends. Approve & send delivers the message; Discard removes it from this queue."
-        actions={<QueueTabs active="outbox" toFile={toFile} toApprove={pending.filter((p) => p.m.status === "DRAFT" || p.m.status === "FAILED").length} />}
+        description={`Review saved ${ch === "phone" ? "text" : "email"} drafts and failed sends. Approve & send delivers the message; Discard removes it from this queue.`}
+        actions={<QueueTabs active="outbox" channel={ch} toFile={toFile} toApprove={pending.filter((p) => p.m.status === "DRAFT" || p.m.status === "FAILED").length} />}
       />
+      <ChannelSwitch active={ch} unread={channelUnread} hrefFor={(c) => (c === "phone" ? "/outbox?ch=phone" : "/outbox")} />
       {pending.length === 0 ? (
-        <EmptyState>Nothing waiting for approval.</EmptyState>
+        <EmptyState>{ch === "phone" ? "No texts waiting for approval." : "No emails waiting for approval."}</EmptyState>
       ) : (
         <div className="space-y-3">
           {pending.map(({ m, contact, jobNumber, jobId, line }) => (

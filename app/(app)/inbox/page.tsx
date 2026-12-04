@@ -34,8 +34,10 @@ import { addMessageNoteAction, addMessageTaskAction, toggleTaskDoneAction } from
 import { reviewActivity } from "../comms/actions";
 import { assignmentFor, keySql, teamMembers, type InboxView } from "@/lib/team/inbox";
 import { loadContactPanel } from "@/lib/team/contact-panel";
-import { CONV_TABS, filterConversations, listConversations, loadThread, markConversationRead, type ConvTab } from "@/lib/team/conversations";
+import { CONV_TABS, filterConversations, listConversations, loadThread, markConversationRead, unreadByChannel, type ConvTab } from "@/lib/team/conversations";
 import { ConversationsView } from "./conversations-view";
+import { ChannelSwitch } from "@/components/inbox/channel-switch";
+import { CHANNEL_TYPES, channelOf, isChannel, type MsgChannel } from "@/lib/inbox/channel";
 
 export const metadata = { title: "Messages" };
 
@@ -105,8 +107,12 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   const now = new Date();
   // Default: the chat-style conversation view (one per person / company). The classic per-message boxes
   // (To file, Inbox, Sent, Archived) stay for filing and archives.
-  if (sp.box !== "review" && sp.box !== "inbox" && sp.box !== "sent" && sp.box !== "archived") return conversationsPage(user, { sp, now });
+  const ch = await resolveChannel(user, sp);
+  if (sp.box !== "review" && sp.box !== "inbox" && sp.box !== "sent" && sp.box !== "archived") return conversationsPage(user, { sp, now, ch });
   const box: MessageBox = sp.box;
+  // Email and Phone & texts are separate mailboxes: every list and count below is for `ch` only.
+  const ofChannel = inArray(s.activities.type, [...CHANNEL_TYPES[ch]]);
+  const chq = ch === "phone" ? "ch=phone&" : "";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   // Unread / Read / Starred are personal (lib/inbox/flags.ts).
   const show: Show = SHOW.find((v) => v === sp.show) ?? "all";
@@ -121,7 +127,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     conversations: undefined,
   };
   const tagged = await user.db((tx) => loadTagged(tx, user.id));
-  const where = and(boxWhere[box], search, showWhere(show, user.id, tagged));
+  const where = and(boxWhere[box], ofChannel, search, showWhere(show, user.id, tagged));
   // Every box lists one row per conversation (person / company / number). In To file, the row is the
   // newest waiting message and filing can take the rest from that sender with it.
   const grouped = true;
@@ -134,9 +140,10 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
       )
     : null;
   const convOf = new Map((conv?.heads ?? []).map((h) => [h.id, h]));
-  const { items, jobs, total, toFile, toApprove, lines, templates, defaultFromEmail, unreadCount, mentionCount } = await user.db(async (tx) => ({
-    unreadCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, isUnread(user.id))))[0].n,
-    mentionCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], search, amongIds(tagged.unseen))))[0].n,
+  const { items, jobs, total, toFile, otherToFile, toApprove, lines, templates, defaultFromEmail, unreadCount, mentionCount, channelUnread } = await user.db(async (tx) => ({
+    channelUnread: await unreadByChannel(tx, user.id),
+    unreadCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], ofChannel, search, isUnread(user.id))))[0].n,
+    mentionCount: (await tx.select({ n: count() }).from(s.activities).where(and(boxWhere[box], ofChannel, search, amongIds(tagged.unseen))))[0].n,
     items: await tx
       .select({
         id: s.activities.id,
@@ -164,11 +171,13 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
       .orderBy(desc(s.activities.occurredAt))
       .limit(100),
     total: conv ? conv.total : (await tx.select({ n: count() }).from(s.activities).where(where))[0].n,
-    toFile: (await tx.select({ n: count() }).from(s.activities).where(inboxReviewWhere))[0].n,
+    toFile: (await tx.select({ n: count() }).from(s.activities).where(and(inboxReviewWhere, ofChannel)))[0].n,
+    // To file on the other side, so an empty list here can point at it.
+    otherToFile: box === "review" ? (await tx.select({ n: count() }).from(s.activities).where(and(inboxReviewWhere, inArray(s.activities.type, [...CHANNEL_TYPES[ch === "phone" ? "email" : "phone"]]))))[0].n : 0,
     lines: await tx.select({ id: s.phoneLines.id, label: s.phoneLines.label, lineKey: s.phoneLines.lineKey }).from(s.phoneLines),
     templates: await tx.select({ key: s.messageTemplates.key, name: s.messageTemplates.name, channel: s.messageTemplates.channel }).from(s.messageTemplates).where(eq(s.messageTemplates.active, true)),
     defaultFromEmail: (await tx.select({ v: s.settings.defaultFromEmail }).from(s.settings))[0]?.v ?? "sales@ess-nyc.com",
-    toApprove: (await tx.select({ n: count() }).from(s.outboundMessages).where(inArray(s.outboundMessages.status, [...OUTBOX_WAITING])))[0].n,
+    toApprove: (await tx.select({ n: count() }).from(s.outboundMessages).where(and(inArray(s.outboundMessages.status, [...OUTBOX_WAITING]), eq(s.outboundMessages.channel, OUT_CHANNEL[ch]))))[0].n,
     jobs: await tx
       .select({ id: s.jobs.id, jobNumber: s.jobs.jobNumber, address: s.properties.addressLine })
       .from(s.jobs)
@@ -179,34 +188,44 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   }));
 
   const BOX_TEXT: Record<MessageBox, { description: string; empty: string; listLabel: string }> = {
-    review: { description: "Messages that still need a person, grouped by sender: file them under a category and a job, one by one or all from that sender at once.", empty: "All caught up — nothing to file.", listLabel: "to file" },
-    inbox: { description: "Every email and text that has come in. Reply, forward, archive or delete from here; your Titan mailbox follows.", empty: "Nothing in the inbox.", listLabel: "in the inbox" },
-    sent: { description: "Emails and texts sent from the CRM, plus copies of mail sent from Titan.", empty: "Nothing sent yet.", listLabel: "sent" },
-    archived: { description: "Archived mail and texts. Put one back in the inbox if you need it again.", empty: "Nothing archived.", listLabel: "archived" },
+    review: { description: `${ch === "phone" ? "Texts" : "Emails"} that still need a person, grouped by sender: file them under a category and a job, one by one or all from that sender at once.`, empty: `All caught up — no ${ch === "phone" ? "texts" : "emails"} to file.`, listLabel: "to file" },
+    inbox: ch === "phone"
+      ? { description: "Every text that has come in to your phone lines. Reply, archive or delete from here.", empty: "No texts in the inbox.", listLabel: "in the inbox" }
+      : { description: "Every email that has come in. Reply, forward, archive or delete from here; your Titan mailbox follows.", empty: "No emails in the inbox.", listLabel: "in the inbox" },
+    sent: ch === "phone"
+      ? { description: "Texts sent from the CRM.", empty: "No texts sent yet.", listLabel: "sent" }
+      : { description: "Emails sent from the CRM, plus copies of mail sent from Titan.", empty: "No emails sent yet.", listLabel: "sent" },
+    archived: ch === "phone"
+      ? { description: "Archived texts. Put one back in the inbox if you need it again.", empty: "No archived texts.", listLabel: "archived" }
+      : { description: "Archived mail. Put one back in the inbox if you need it again.", empty: "No archived mail.", listLabel: "archived" },
     outbox: { description: "", empty: "", listLabel: "" },
     conversations: { description: "", empty: "", listLabel: "" },
   };
   const composeProps = { lines: lines.map((l) => ({ id: l.id, label: l.label })), templates, defaultFromEmail, isOwner: user.role === "OWNER" };
   const header = (
-    <PageHeader
-      title="Messages"
-      description={BOX_TEXT[box].description}
-      actions={
-        <>
-          <NewMessageButton {...composeProps} />
-          <QueueTabs active={box} toFile={toFile} toApprove={toApprove} />
-        </>
-      }
-    />
+    <>
+      <PageHeader
+        title="Messages"
+        description={BOX_TEXT[box].description}
+        actions={
+          <>
+            <NewMessageButton {...composeProps} {...NEW_MESSAGE[ch]} />
+            <QueueTabs active={box} toFile={toFile} toApprove={toApprove} channel={ch} />
+          </>
+        }
+      />
+      <ChannelSwitch active={ch} unread={channelUnread} hrefFor={(c) => `/inbox?${c === "phone" ? "ch=phone&" : ""}box=${box}`} />
+    </>
   );
   const searchForm = (
     <form className="flex gap-1 border-b border-border/70 p-2.5" role="search">
+      {ch === "phone" && <input type="hidden" name="ch" value="phone" />}
       <input type="hidden" name="box" value={box} />
       {show !== "all" && <input type="hidden" name="show" value={show} />}
       <Input name="q" type="search" defaultValue={q} placeholder="Search sender, subject or text" aria-label="Search messages" className="h-8" />
     </form>
   );
-  const showHref = (v: Show) => `/inbox?${new URLSearchParams({ box, ...(v === "all" ? {} : { show: v }), ...(q ? { q } : {}) })}`.replace(/\?$/, "");
+  const showHref = (v: Show) => `/inbox?${new URLSearchParams({ ...(ch === "phone" ? { ch } : {}), box, ...(v === "all" ? {} : { show: v }), ...(q ? { q } : {}) })}`.replace(/\?$/, "");
   const showTabs = (
     <nav aria-label="Show" className="flex min-w-0 flex-wrap gap-1 border-b border-border/70 px-2.5 py-2">
       {([["all", "All"], ["unread", "Unread"], ["read", "Read"], ["starred", "Starred"], ["unknown", "Not in CRM"], ["mentions", "@ Mentions"]] as const).map(([v, label]) => (
@@ -227,7 +246,14 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         <div className="panel overflow-hidden">
           {searchForm}
           {showTabs}
-          <EmptyState>{q ? `Nothing matches "${q}".` : SHOW_EMPTY[show]}</EmptyState>
+          <EmptyState>
+            {q ? `Nothing matches "${q}".` : SHOW_EMPTY[show]}
+            {otherToFile > 0 && !q && show === "all" && (
+              <Link href={`/inbox?${ch === "phone" ? "" : "ch=phone&"}box=review`} className="mt-2 block font-medium text-primary hover:underline">
+                {otherToFile} {ch === "phone" ? (otherToFile === 1 ? "email" : "emails") : otherToFile === 1 ? "text" : "texts"} to file →
+              </Link>
+            )}
+          </EmptyState>
         </div>
       </>
     );
@@ -256,7 +282,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   };
   const explicit = Boolean(requested);
   const current = items[index];
-  const base = `/inbox?box=${box}&${show === "all" ? "" : `show=${show}&`}${q ? `q=${encodeURIComponent(q)}&` : ""}`;
+  const base = `/inbox?${chq}box=${box}&${show === "all" ? "" : `show=${show}&`}${q ? `q=${encodeURIComponent(q)}&` : ""}`;
   const href = (i: number) => `${base}id=${items[i].id}&at=${i}`;
   const afterGone = items[index + 1] ? href(index + 1) : items[index - 1] ? href(index - 1) : base.replace(/[?&]$/, "");
   const prev = items[index - 1] ? href(index - 1) : null;
@@ -774,24 +800,48 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
 }
 
 /** The default Messages view: one conversation per person/company, chat thread in the middle, client on the right. */
-async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>, { sp, now }: { sp: Awaited<PageProps<"/inbox">["searchParams"]>; now: Date }) {
+type SearchParams = Awaited<PageProps<"/inbox">["searchParams"]>;
+const OUT_CHANNEL = { email: "EMAIL", phone: "SMS" } as const;
+const NEW_MESSAGE = { email: { label: "New email", initial: { channel: "EMAIL" as const } }, phone: { label: "New text", initial: { channel: "SMS" as const } } };
+
+/**
+ * Which side of Messages to show. `?ch=` wins; a link straight to a message (`id=`) or a conversation
+ * (`c=`) without it opens on that message's side (a conversation: its newest message); else Email.
+ */
+async function resolveChannel(user: Awaited<ReturnType<typeof requireStaff>>, sp: SearchParams): Promise<MsgChannel> {
+  if (isChannel(sp.ch)) return sp.ch;
+  const id = typeof sp.id === "string" && /^[0-9a-f-]{36}$/i.test(sp.id) ? sp.id : null;
+  const c = typeof sp.c === "string" && /^[cpdem]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
+  if (!id && !c) return "email";
+  const [row] = await user.db((tx) =>
+    tx
+      .select({ type: s.activities.type })
+      .from(s.activities)
+      .where(id ? eq(s.activities.id, id) : and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS", "CALL"]), conversationWhere(c!)))
+      .orderBy(desc(s.activities.occurredAt))
+      .limit(1),
+  );
+  return channelOf(row?.type);
+}
+
+async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>, { sp, now, ch }: { sp: SearchParams; now: Date; ch: MsgChannel }) {
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const view: InboxView = sp.view === "mine" || sp.view === "unassigned" ? sp.view : "team";
   const tab: ConvTab = CONV_TABS.find((t) => t === sp.tab) ?? "all";
   const c = typeof sp.c === "string" && /^[cpdem]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
   const data = await user.db(async (tx) => {
-    const all = await listConversations(tx, { me: user.id, q });
+    const all = await listConversations(tx, { me: user.id, q, channel: ch });
     // @ Mentions: conversations with a note that tags me and that I haven't opened since.
     const tg = await loadTagged(tx, user.id);
     const taggedKeys = new Set(
       tg.unseen.length ? (await tx.select({ key: keySql }).from(s.activities).where(inArray(s.activities.id, tg.unseen))).map((r) => r.key) : [],
     );
     const selected = (c && all.find((r) => r.key === c)) || null;
-    const thread = selected ? await loadThread(tx, selected.key) : [];
+    const thread = selected ? await loadThread(tx, selected.key, ch) : [];
     if (selected) {
       // Opening a conversation reads it for me: here, in the classic boxes, and any @tags in it.
       const ids = thread.flatMap((i) => (i.kind === "message" ? [i.a.id] : []));
-      await markConversationRead(tx, user.id, [selected.key]);
+      await markConversationRead(tx, user.id, [selected.key], ch);
       await setRead(tx, user.id, ids, true);
       await markMentionsSeen(tx, user.id, ids);
       taggedKeys.delete(selected.key);
@@ -811,22 +861,28 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       lines: await tx.select({ id: s.phoneLines.id, label: s.phoneLines.label, lineKey: s.phoneLines.lineKey }).from(s.phoneLines),
       templates: await tx.select({ key: s.messageTemplates.key, name: s.messageTemplates.name, channel: s.messageTemplates.channel }).from(s.messageTemplates).where(eq(s.messageTemplates.active, true)),
       defaultFromEmail: (await tx.select({ v: s.settings.defaultFromEmail }).from(s.settings))[0]?.v ?? "sales@ess-nyc.com",
-      toFile: (await tx.select({ n: count() }).from(s.activities).where(inboxReviewWhere))[0].n,
-      toApprove: (await tx.select({ n: count() }).from(s.outboundMessages).where(inArray(s.outboundMessages.status, [...OUTBOX_WAITING])))[0].n,
+      toFile: (await tx.select({ n: count() }).from(s.activities).where(and(inboxReviewWhere, inArray(s.activities.type, [...CHANNEL_TYPES[ch]]))))[0].n,
+      toApprove: (await tx.select({ n: count() }).from(s.outboundMessages).where(and(inArray(s.outboundMessages.status, [...OUTBOX_WAITING]), eq(s.outboundMessages.channel, OUT_CHANNEL[ch]))))[0].n,
+      // After the read marker above, so the conversation just opened no longer counts.
+      channelUnread: await unreadByChannel(tx, user.id),
     };
   });
   const composeProps = { lines: data.lines.map((l) => ({ id: l.id, label: l.label })), templates: data.templates, defaultFromEmail: data.defaultFromEmail, isOwner: user.role === "OWNER" };
+  const what = ch === "phone" ? "texts and calls" : "emails";
   const header = (
-    <PageHeader
-      title="Messages"
-      description={view === "mine" ? "Your conversations: emails you received and sent, your texts, and anything assigned to you." : view === "unassigned" ? "Conversations nobody is looking after yet." : "Everyone's conversations in one place, one per person or company."}
-      actions={
-        <>
-          <NewMessageButton {...composeProps} />
-          <QueueTabs active="conversations" toFile={data.toFile} toApprove={data.toApprove} />
-        </>
-      }
-    />
+    <>
+      <PageHeader
+        title="Messages"
+        description={view === "mine" ? `Your ${what}: the ones you received and sent, and anything assigned to you.` : view === "unassigned" ? `${ch === "phone" ? "Texts and calls" : "Emails"} nobody is looking after yet.` : `Everyone's ${what}, one conversation per person or company.`}
+        actions={
+          <>
+            <NewMessageButton {...composeProps} {...NEW_MESSAGE[ch]} />
+            <QueueTabs active="conversations" toFile={data.toFile} toApprove={data.toApprove} channel={ch} />
+          </>
+        }
+      />
+      <ChannelSwitch active={ch} unread={data.channelUnread} hrefFor={(c) => (c === "phone" ? "/inbox?ch=phone" : "/inbox")} />
+    </>
   );
   return (
     <ConversationsView
@@ -845,6 +901,7 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       lines={data.lines}
       defaultFromEmail={data.defaultFromEmail}
       now={now}
+      channel={ch}
     />
   );
 }

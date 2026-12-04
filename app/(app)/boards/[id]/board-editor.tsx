@@ -54,15 +54,33 @@ function EditText({ value, onSave, className, placeholder, label, type = "text" 
   );
 }
 
+const ROW = "grid grid-cols-[2.25rem_minmax(0,1fr)_minmax(0,1fr)_2.5rem] sm:[grid-template-columns:var(--cols)]";
+const NAME_CELL = "max-sm:col-span-2";
+const MENU_CELL = "max-sm:col-start-4 max-sm:row-start-1";
+const CELL = "max-sm:col-span-2 max-sm:border-t border-border/60 sm:border-l";
+/** The column's name above a cell, on phones only (desktop has the header row). */
+const CellLabel = ({ children }: { children: React.ReactNode }) => <span className="block px-1.5 pt-1 text-[10px] font-medium tracking-wide text-muted-foreground uppercase sm:hidden">{children}</span>;
+
+/** Black or white, whichever reads better on a label colour (several Monday colours are light). */
+function textOn(hex: string) {
+  const n = parseInt(hex.replace("#", ""), 16);
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum > 0.6 ? "#1f2a24" : "#ffffff";
+}
+
 function Cell({ col, value, members, today, save, addLabel }: { col: Column; value: unknown; members: Member[]; today: string; save: (v: string | boolean | null) => void; addLabel: (text: string) => void }) {
   if (col.type === "STATUS") {
     const labels: StatusLabel[] = col.settings.labels ?? [];
     const cur = labels.find((l) => l.id === value);
     return (
       <label className="relative flex h-full min-h-10">
-        <span className="pointer-events-none absolute inset-0 flex items-center justify-center px-1 text-center text-xs font-medium text-white" style={{ background: cur?.color ?? "#c4c4c4" }}>
-          {cur?.label ?? ""}
-        </span>
+        {cur ? (
+          <span className="pointer-events-none absolute inset-0 flex items-center justify-center px-1 text-center text-xs font-medium" style={{ background: cur.color, color: textOn(cur.color) }}>
+            {cur.label}
+          </span>
+        ) : (
+          <span className="pointer-events-none absolute inset-1 flex items-center justify-center rounded border border-dashed border-muted-foreground/40 text-xs text-muted-foreground">Set status</span>
+        )}
         <select
           value={cur?.id ?? ""}
           aria-label={col.name}
@@ -88,7 +106,7 @@ function Cell({ col, value, members, today, save, addLabel }: { col: Column; val
     return (
       <label className="flex h-full items-center gap-1.5 px-1.5">
         <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold", m ? "bg-primary/15 text-primary" : "border border-dashed border-muted-foreground/50 text-muted-foreground")}>{m ? initials(m.name) : "+"}</span>
-        <select value={m?.id ?? ""} aria-label={col.name} onChange={(e) => save(e.target.value || null)} className="min-w-0 flex-1 cursor-pointer truncate bg-transparent py-1 text-sm outline-none">
+        <select value={m?.id ?? ""} aria-label={col.name} onChange={(e) => save(e.target.value || null)} className={cn("min-w-0 flex-1 cursor-pointer truncate bg-transparent py-1 text-sm outline-none", !m && "text-muted-foreground")}>
           <option value="">Nobody</option>
           {members.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
@@ -97,7 +115,7 @@ function Cell({ col, value, members, today, save, addLabel }: { col: Column; val
   }
   if (col.type === "DATE") {
     const v = typeof value === "string" ? value : "";
-    return <input type="date" value={v} aria-label={col.name} onChange={(e) => save(e.target.value || null)} className={cn("h-full w-full bg-transparent px-1.5 text-sm outline-none", v && v < today && "text-destructive")} />;
+    return <input type="date" value={v} aria-label={col.name} onChange={(e) => save(e.target.value || null)} className={cn("h-full min-h-9 w-full bg-transparent px-1.5 text-sm outline-none", v && v < today && "text-destructive", !v && "text-transparent focus:text-foreground")} />;
   }
   if (col.type === "CHECKBOX")
     return (
@@ -146,11 +164,11 @@ function AddRow({ grid, columns, members, today, groupName, onAdd, sub }: { grid
   };
   const started = name.trim() !== "" || Object.values(vals).some((v) => v !== null && v !== "" && v !== false);
   return (
-    <div role="row" className={cn("grid border-b border-border/60", sub ? "bg-muted/30" : "bg-muted/10")} style={grid}>
+    <div role="row" className={cn("border-b border-border/60", sub ? "bg-muted/30" : "bg-muted/10", ROW)} style={grid}>
       <div role="cell" className="flex items-center justify-center text-muted-foreground">
         <Plus className="size-4" />
       </div>
-      <div role="cell" className={cn("flex items-center gap-1 pr-2", sub && "pl-6")}>
+      <div role="cell" className={cn("flex items-center gap-1 pr-2 max-sm:col-span-3 max-sm:py-1", sub && "pl-6")}>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -171,11 +189,13 @@ function AddRow({ grid, columns, members, today, groupName, onAdd, sub }: { grid
         )}
       </div>
       {columns.map((c) => (
-        <div role="cell" key={`${c.id}-${round}`} className="border-l border-border/60">
+        // On phones the extra cells appear once you start typing an item, to keep the list short.
+        <div role="cell" key={`${c.id}-${round}`} className={cn(CELL, !started && "max-sm:hidden")}>
+          <CellLabel>{c.name}</CellLabel>
           <Cell col={c} value={vals[c.id] ?? null} members={members} today={today} save={(v) => setVals((cur) => ({ ...cur, [c.id]: v }))} addLabel={() => toast("Add the item first, then make a new label in its Status cell.")} />
         </div>
       ))}
-      <div role="cell" className="border-l border-border/60" />
+      <div role="cell" className="border-border/60 max-sm:hidden sm:border-l" />
     </div>
   );
 }
@@ -225,7 +245,9 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
       if (r.error) toast.error(r.error);
       else if (ok) toast.success(ok);
     });
-  const grid = { gridTemplateColumns: `2.25rem minmax(14rem, 1fr) ${columns.map((c) => (c.type === "CHECKBOX" ? "5.5rem" : c.type === "TEXT" || c.type === "LINK" ? "11rem" : "9rem")).join(" ")} 2.5rem` };
+  // Desktop: one table row per item (--cols). Phones: each item is a small card, its cells two to a line
+  // with the column name above each (ROW / CELL classes below), so nothing needs sideways scrolling.
+  const grid = { "--cols": `2.25rem minmax(14rem, 1fr) ${columns.map((c) => (c.type === "CHECKBOX" ? "5.5rem" : c.type === "TEXT" || c.type === "LINK" ? "11rem" : "9rem")).join(" ")} 2.5rem` } as React.CSSProperties;
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   /** Subitems by their parent item. */
   const kids = useMemo(() => {
@@ -338,8 +360,8 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
             </div>
             {!isClosed && (
               <div className="overflow-x-auto rounded-lg border border-border/70 bg-card" style={{ boxShadow: `inset 4px 0 0 ${g.color}` }}>
-                <div role="table" className="min-w-max text-sm">
-                  <div role="row" className="grid border-b text-xs font-medium text-muted-foreground" style={grid}>
+                <div role="table" className="text-sm sm:min-w-max">
+                  <div role="row" className="hidden border-b text-xs font-medium text-muted-foreground sm:grid sm:[grid-template-columns:var(--cols)]" style={grid}>
                     <div role="columnheader" className="flex items-center justify-center">
                       <input type="checkbox" aria-label={`Select all in ${g.name}`} className="size-3.5 accent-primary" checked={rows.length > 0 && rows.every((r) => picked.has(r.id))} onChange={(e) => toggle(rows.map((r) => r.id), e.target.checked)} />
                     </div>
@@ -356,11 +378,11 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                   </div>
                   {rows.map((it) => {
                     const renderRow = (it: (typeof items)[number], sub: boolean) => (
-                    <div role="row" key={it.id} className={cn("group/row grid border-b border-border/60", sub && "bg-muted/30", picked.has(it.id) && "bg-primary/5")} style={grid}>
+                    <div role="row" key={it.id} className={cn("group/row border-b border-border/60 max-sm:border-b-4 max-sm:border-b-muted", ROW, sub && "bg-muted/30", picked.has(it.id) && "bg-primary/5")} style={grid}>
                       <div role="cell" className="flex items-center justify-center">
                         <input type="checkbox" aria-label={`Select ${it.name}`} className="size-3.5 accent-primary" checked={picked.has(it.id)} onChange={(e) => toggle([it.id], e.target.checked)} />
                       </div>
-                      <div role="cell" className={cn("flex items-center gap-1 pr-2.5", sub && "pl-6")}>
+                      <div role="cell" className={cn("flex items-center gap-1 pr-2.5 max-sm:py-1 max-sm:font-medium", NAME_CELL, sub && "pl-6")}>
                         {!sub && (
                           <button
                             type="button"
@@ -380,7 +402,8 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                         <EditText key={it.name} value={it.name} label={sub ? "Subitem" : "Item"} onSave={(v) => call(renameItemAction(board.id, it.id, v))} />
                       </div>
                       {columns.map((c) => (
-                        <div role="cell" key={c.id} className="border-l border-border/60">
+                        <div role="cell" key={c.id} className={CELL}>
+                          <CellLabel>{c.name}</CellLabel>
                           <Cell
                             col={c}
                             value={cells[it.id]?.[c.id]}
@@ -391,9 +414,9 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                           />
                         </div>
                       ))}
-                      <div role="cell" className="flex items-center justify-center border-l border-border/60">
+                      <div role="cell" className={cn("flex items-center justify-center border-border/60 sm:border-l", MENU_CELL)}>
                         <details className="relative">
-                          <summary className="cursor-pointer list-none rounded p-1 text-muted-foreground opacity-50 group-hover/row:opacity-100 hover:bg-muted" aria-label="Item menu">
+                          <summary className="cursor-pointer list-none rounded p-1 text-muted-foreground sm:opacity-50 group-hover/row:opacity-100 hover:bg-muted" aria-label="Item menu">
                             <MoreHorizontal className="size-4" />
                           </summary>
                           <div className="absolute right-0 z-20 mt-1 w-52 rounded-xl bg-popover p-1 shadow-pop ring-1 ring-black/[0.08]">
@@ -441,7 +464,7 @@ export function BoardEditor({ data, members, today }: { data: LoadedBoard; membe
                     onAdd={(n, vals) => call(addItemAction(board.id, g.id, n, vals))}
                   />
                   {rows.length > 0 && statusCols.length > 0 && (
-                    <div role="row" className="grid border-t border-border/60 bg-muted/20" style={grid}>
+                    <div role="row" className="hidden border-t border-border/60 bg-muted/20 sm:grid sm:[grid-template-columns:var(--cols)]" style={grid}>
                       <div />
                       <div className="flex items-center px-2 text-xs text-muted-foreground">Summary</div>
                       {columns.map((c) => (

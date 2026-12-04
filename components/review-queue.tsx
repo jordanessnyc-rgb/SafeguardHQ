@@ -4,10 +4,17 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
+import type { MsgChannel } from "@/lib/inbox/channel";
+
 export type MessageBox = "conversations" | "review" | "inbox" | "sent" | "archived" | "outbox";
 
 /** The Messages tabs: the review queue, the whole mailbox, and drafts waiting for approval. */
-export function QueueTabs({ active, toFile, toApprove }: { active: MessageBox; toFile: number; toApprove: number }) {
+export function QueueTabs({ active, toFile, toApprove, channel = "email" }: { active: MessageBox; toFile: number; toApprove: number; channel?: MsgChannel }) {
+  // Every tab stays inside the current channel (Email, or Phone & texts).
+  const to = (path: string, box?: string) => {
+    const sp = new URLSearchParams({ ...(channel === "phone" ? { ch: "phone" } : {}), ...(box ? { box } : {}) });
+    return sp.size ? `${path}?${sp}` : path;
+  };
   const tab = (key: MessageBox, href: string, label: string, n?: number) => (
     <Link
       href={href}
@@ -23,12 +30,12 @@ export function QueueTabs({ active, toFile, toApprove }: { active: MessageBox; t
   );
   return (
     <nav aria-label="Messages" className="inline-flex flex-wrap gap-0.5 rounded-xl bg-muted p-1">
-      {tab("conversations", "/inbox", "Conversations")}
-      {tab("review", "/inbox?box=review", "To file", toFile)}
-      {tab("inbox", "/inbox?box=inbox", "Inbox")}
-      {tab("sent", "/inbox?box=sent", "Sent")}
-      {tab("archived", "/inbox?box=archived", "Archived")}
-      {tab("outbox", "/outbox", "Drafts & approvals", toApprove)}
+      {tab("conversations", to("/inbox"), "Conversations")}
+      {tab("review", to("/inbox", "review"), "To file", toFile)}
+      {tab("inbox", to("/inbox", "inbox"), "Inbox")}
+      {tab("sent", to("/inbox", "sent"), "Sent")}
+      {tab("archived", to("/inbox", "archived"), "Archived")}
+      {tab("outbox", to("/outbox"), "Drafts & approvals", toApprove)}
     </nav>
   );
 }
