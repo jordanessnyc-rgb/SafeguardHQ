@@ -836,3 +836,14 @@ is sent, to whom, or who can see what has changed.
 - On a phone, an open conversation hides the header so the thread gets the whole screen.
 - Artwork is inline SVG (`components/inbox/art.tsx`), no image files or outside requests. The sound-wave
   strip on call cards is decoration, not the real audio.
+
+## 2026-12-04 — Today redesign (same look as Messages)
+
+Looks only; the same numbers, lists and links as before.
+
+- Green header band with the greeting, a one-line summary ("2 visits today · 7 things need you"), the
+  New job / New property buttons, and the four totals that used to sit at the bottom of the page.
+- "Needs you" boxes get an icon each and sit in one row on a wide screen.
+- Today's schedule is a timeline; an empty day shows a small illustration.
+- "Jobs by stage" adds one strip showing each stage's share of open jobs above the per-stage bars.
+

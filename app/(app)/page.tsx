@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { and, count, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
 import { Suspense } from "react";
-import { Check, Circle, CircleCheck } from "lucide-react";
+import { ArrowRight, Briefcase, CalendarClock, CalendarDays, Check, Circle, CircleCheck, ClipboardCheck, FlaskConical, HeartPulse, Hourglass, type LucideIcon, MailCheck, MapPin, Plus, Receipt, Rocket, Sprout, SquareCheckBig } from "lucide-react";
+import { EmptyDayArt, HeroArt } from "@/components/inbox/art";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { DashboardBox } from "@/components/dashboard-box";
-import { PageHeader } from "@/components/page-header";
 import { setTaskStatus } from "@/app/(app)/tasks/actions";
 import { FEATURES } from "@/lib/features";
 import { requireStaff } from "@/lib/auth/session";
@@ -35,13 +34,13 @@ const KIND: Record<NeedsKind, { label: string; className: string }> = {
 
 
 /** How "Needs your attention" is split into boxes on the Today page. */
-const GROUPS: { key: string; title: string; description: string; kinds: NeedsKind[]; ownerOnly?: boolean }[] = [
-  { key: "approve", title: "To approve & file", description: "Drafts waiting for your OK and messages to file. Nothing goes to a client until you approve it.", kinds: ["approve", "file"] },
-  { key: "tasks", title: "Tasks due", description: "Your open tasks, most urgent first.", kinds: ["task"] },
-  { key: "stale", title: "Stale jobs", description: "Jobs sitting in a stage longer than its limit.", kinds: ["stale"] },
-  { key: "lab", title: "Lab results", description: "Samples back from the lab, waiting for review.", kinds: ["lab"] },
-  { key: "invoice", title: "Unpaid invoices", description: "Invoices that are open or past due.", kinds: ["invoice"], ownerOnly: true },
-  { key: "deadlines", title: "Deadlines coming up", description: "Expiring licenses and insurance, compliance cycles coming due, and bids due soon.", kinds: ["expiring", "compliance", "bid"] },
+const GROUPS: { key: string; title: string; icon: LucideIcon; description: string; kinds: NeedsKind[]; ownerOnly?: boolean }[] = [
+  { key: "approve", icon: MailCheck, title: "To approve & file", description: "Drafts waiting for your OK and messages to file. Nothing goes to a client until you approve it.", kinds: ["approve", "file"] },
+  { key: "tasks", icon: SquareCheckBig, title: "Tasks due", description: "Your open tasks, most urgent first.", kinds: ["task"] },
+  { key: "stale", icon: Hourglass, title: "Stale jobs", description: "Jobs sitting in a stage longer than its limit.", kinds: ["stale"] },
+  { key: "lab", icon: FlaskConical, title: "Lab results", description: "Samples back from the lab, waiting for review.", kinds: ["lab"] },
+  { key: "invoice", icon: Receipt, title: "Unpaid invoices", description: "Invoices that are open or past due.", kinds: ["invoice"], ownerOnly: true },
+  { key: "deadlines", icon: CalendarClock, title: "Deadlines coming up", description: "Expiring licenses and insurance, compliance cycles coming due, and bids due soon.", kinds: ["expiring", "compliance", "bid"] },
 ];
 
 function NeedsList({ items }: { items: NeedsItem[] }) {
@@ -72,9 +71,9 @@ function NeedsList({ items }: { items: NeedsItem[] }) {
 }
 
 const AGENDA_KIND = {
-  visit: { label: "Visit", className: "bg-sidebar-accent text-sidebar-primary" },
-  event: { label: "Event", className: "bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200" },
-  task: { label: "Task", className: "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200" },
+  visit: { label: "Visit", icon: MapPin, className: "bg-primary text-primary-foreground" },
+  event: { label: "Event", icon: CalendarDays, className: "bg-blue-600 text-white" },
+  task: { label: "Task", icon: SquareCheckBig, className: "bg-amber-500 text-white" },
 } as const;
 
 /** The agenda once Titan has answered: the same list with the calendar events merged in. */
@@ -90,27 +89,41 @@ async function AgendaWithCalendar({ titan, agendaWith }: { titan: ReturnType<typ
 
 /** Today's visits, calendar events and my tasks due today, in time order. */
 function AgendaList({ items }: { items: AgendaItem[] }) {
-  if (!items.length) return <p className="text-muted-foreground">Nothing on today&apos;s calendar and no tasks due today.</p>;
+  if (!items.length)
+    return (
+      <div className="flex flex-col items-center py-6 text-center">
+        <EmptyDayArt className="w-40" />
+        <p className="mt-2 font-medium">A clear day</p>
+        <p className="text-xs text-muted-foreground">Nothing on today&apos;s calendar and no tasks due today.</p>
+      </div>
+    );
   return (
-    <ul className="divide-y">
-      {items.map((it) => (
-        <li key={it.key} className="flex items-center gap-3 py-2">
-          <span className="w-16 shrink-0 text-xs leading-5 font-medium text-primary tabular-nums">{agendaTime(it.minutes)}</span>
-          <span className={cn("w-12 shrink-0 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold", AGENDA_KIND[it.kind].className)}>{AGENDA_KIND[it.kind].label}</span>
-          <Link href={it.href} className="min-w-0 flex-1 hover:underline">
-            <span className="block truncate font-medium">{it.title}</span>
-            {it.meta && <span className="block truncate text-xs text-muted-foreground">{it.meta}</span>}
-          </Link>
-          {it.taskId && (
-            <form action={setTaskStatus.bind(null, it.taskId, "DONE", "/")}>
-              <Button type="submit" size="sm" variant="ghost" aria-label={`Mark “${it.title}” done`}>
-                <Check /> Done
-              </Button>
-            </form>
-          )}
-        </li>
-      ))}
-    </ul>
+    <ol className="relative space-y-1 before:absolute before:top-4 before:bottom-4 before:left-[5.4rem] before:w-px before:bg-border">
+      {items.map((it) => {
+        const K = AGENDA_KIND[it.kind];
+        return (
+          <li key={it.key} className="group relative flex items-center gap-3 rounded-xl py-2 pr-2 hover:bg-muted/50">
+            <span className="w-16 shrink-0 text-right text-xs leading-5 font-semibold text-foreground/80 tabular-nums">{agendaTime(it.minutes)}</span>
+            <span aria-hidden className={cn("relative z-10 flex size-8 shrink-0 items-center justify-center rounded-full shadow-xs ring-4 ring-card", K.className)}>
+              <K.icon className="size-4" />
+            </span>
+            <Link href={it.href} className="min-w-0 flex-1 hover:underline">
+              <span className="block truncate font-medium">{it.title}</span>
+              <span className="block truncate text-xs text-muted-foreground">{[K.label, it.meta].filter(Boolean).join(" · ")}</span>
+            </Link>
+            {it.taskId ? (
+              <form action={setTaskStatus.bind(null, it.taskId, "DONE", "/")}>
+                <Button type="submit" size="sm" variant="ghost" aria-label={`Mark “${it.title}” done`}>
+                  <Check /> Done
+                </Button>
+              </form>
+            ) : (
+              <ArrowRight aria-hidden className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+            )}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -183,28 +196,56 @@ export default async function Dashboard() {
   const groups = GROUPS.filter((g) => (isOwner || !g.ownerOnly) && (g.key !== "deadlines" || FEATURES.complianceReminders || FEATURES.bids)).map((g) => ({ ...g, items: d.needs.filter((n) => g.kinds.includes(n.kind)) }));
 
   const tiles = [
-    { k: "Open jobs", v: d.openJobs.length, href: "/jobs?view=list", link: "All open jobs" },
-    { k: "Leads", v: count_("LEAD", "QUALIFIED"), href: "/jobs?view=list&stage=LEAD,QUALIFIED", link: "Lead + Qualified" },
-    { k: "Lab pending", v: count_("LAB_PENDING"), href: "/jobs?view=list&stage=LAB_PENDING", link: "Waiting on the lab" },
-    { k: "AIRnyc open", v: d.openCases, href: "/airnyc", link: "Open cases" },
+    { k: "Open jobs", v: d.openJobs.length, href: "/jobs?view=list", icon: Briefcase },
+    { k: "Leads", v: count_("LEAD", "QUALIFIED"), href: "/jobs?view=list&stage=LEAD,QUALIFIED", icon: Sprout },
+    { k: "Lab pending", v: count_("LAB_PENDING"), href: "/jobs?view=list&stage=LAB_PENDING", icon: FlaskConical },
+    { k: "AIRnyc open", v: d.openCases, href: "/airnyc", icon: HeartPulse },
   ];
+  const needsCount = groups.reduce((n, g) => n + g.items.length, 0);
+  const mainTotal = bars.reduce((n, b) => n + b.n, 0);
+  const staleStages = bars.filter((b) => b.stale).length;
 
   return (
     <>
-      <PageHeader
-        title="Today"
-        description={`${greeting}${first ? `, ${first}` : ""} · ${new Date().toLocaleDateString("en-US", { timeZone: TZ, weekday: "long", month: "long", day: "numeric" })}`}
-        actions={
-          <>
-            <Link href="/properties/new" className={buttonVariants({ variant: "outline" })}>New property</Link>
-            <Link href="/jobs/new" className={buttonVariants()}>New job</Link>
-          </>
-        }
-      />
-      <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+      <header className="relative mb-5 overflow-hidden rounded-2xl bg-linear-to-br from-[#0d4423] via-[#146432] to-[#3f7a34] text-white shadow-raised">
+        <HeroArt className="pointer-events-none absolute inset-y-0 right-0 h-full w-full" />
+        <div className="relative space-y-4 px-5 py-5 sm:px-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-medium tracking-wide text-white/70 uppercase">{new Date().toLocaleDateString("en-US", { timeZone: TZ, weekday: "long", month: "long", day: "numeric" })}</p>
+              <h1 className="mt-0.5 text-2xl leading-tight font-semibold tracking-tight sm:text-[1.75rem]">{greeting}{first ? `, ${first}` : ""}</h1>
+              <p className="mt-1 text-sm text-white/80">
+                {d.stops.length === 0 ? "No visits today" : `${d.stops.length} ${d.stops.length === 1 ? "visit" : "visits"} today`}
+                {" · "}
+                {needsCount === 0 ? "nothing waiting on you" : `${needsCount} ${needsCount === 1 ? "thing needs" : "things need"} you`}
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Link href="/properties/new" className={cn(buttonVariants({ variant: "outline" }), "border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white")}>New property</Link>
+              <Link href="/jobs/new" className={cn(buttonVariants(), "bg-white text-[#146432] shadow-card hover:bg-white/90")}><Plus /> New job</Link>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {tiles.map(({ k, v, href, icon: Icon }) => (
+              <Link key={k} href={href} className="group flex items-center gap-3 rounded-xl bg-white/10 px-3 py-2.5 ring-1 ring-white/15 backdrop-blur-sm transition-colors hover:bg-white/20">
+                <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/15"><Icon className="size-4.5" /></span>
+                <span className="min-w-0">
+                  <span className="block text-2xl leading-7 font-semibold tabular-nums">{v}</span>
+                  <span className="block truncate text-xs text-white/75">{k}</span>
+                </span>
+                <ArrowRight aria-hidden className="ml-auto hidden size-4 shrink-0 text-white/50 transition-transform group-hover:translate-x-0.5 sm:block" />
+              </Link>
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold"><ClipboardCheck className="size-4 text-primary" aria-hidden /> Needs you</h2>
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))]">
         {setupLeft > 0 && (
           <DashboardBox
             title="Finish setting up"
+            icon={<Rocket />}
             count={setupLeft}
             countLabel={`${d.setup.length - setupLeft} of ${d.setup.length} done · ${setupLeft} left`}
             description="This box goes away when everything is set."
@@ -228,66 +269,67 @@ export default async function Dashboard() {
           </DashboardBox>
         )}
         {groups.map((g) => (
-          <DashboardBox key={g.key} title={g.title} count={g.items.length} preview={g.items[0]?.title} description={g.description} tone={g.items.some((n) => n.late) ? "warn" : "default"}>
+          <DashboardBox key={g.key} title={g.title} icon={<g.icon />} count={g.items.length} preview={g.items[0]?.title} description={g.description} tone={g.items.some((n) => n.late) ? "warn" : "default"}>
             <NeedsList items={g.items} />
           </DashboardBox>
         ))}
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle>Today</CardTitle>
-              <Link href={`/schedule?view=day&date=${today}`} className="text-sm font-medium text-primary hover:underline">Open calendar</Link>
-            </CardHeader>
-            <CardContent className="text-sm">
-              <Suspense
-                fallback={
-                  <>
-                    <AgendaList items={agendaWith([])} />
-                    <p className="mt-2 text-xs text-muted-foreground" role="status">Loading calendar events…</p>
-                  </>
-                }
-              >
-                <AgendaWithCalendar titan={titan} agendaWith={agendaWith} />
-              </Suspense>
-              {FEATURES.route && d.stops.length > 1 && (
-                <Link href="/route" className="mt-3 inline-block text-xs font-medium text-primary hover:underline">Plan today&apos;s route ({d.stops.length} stops)</Link>
-              )}
-            </CardContent>
-          </Card>
+        <section className="panel min-w-0 p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="flex items-center gap-2 font-semibold"><CalendarDays className="size-4 text-primary" aria-hidden /> Today&apos;s schedule</h2>
+            <Link href={`/schedule?view=day&date=${today}`} className="text-sm font-medium text-primary hover:underline">Open calendar</Link>
+          </div>
+          <div className="text-sm">
+            <Suspense
+              fallback={
+                <>
+                  <AgendaList items={agendaWith([])} />
+                  <p className="mt-2 text-xs text-muted-foreground" role="status">Loading calendar events…</p>
+                </>
+              }
+            >
+              <AgendaWithCalendar titan={titan} agendaWith={agendaWith} />
+            </Suspense>
+            {FEATURES.route && d.stops.length > 1 && (
+              <Link href="/route" className="mt-3 inline-block text-xs font-medium text-primary hover:underline">Plan today&apos;s route ({d.stops.length} stops)</Link>
+            )}
+          </div>
+        </section>
 
-          {main && (
-            <Card>
-              <CardHeader className="flex flex-row items-center justify-between">
-                <CardTitle>{main.name}</CardTitle>
-                <Link href={`/jobs?view=board&pipeline=${main.key}`} className="text-sm font-medium text-primary hover:underline">Board</Link>
-              </CardHeader>
-              <CardContent className="space-y-1.5 text-xs">
-                {bars.map((b) => (
-                  <Link key={b.key} href={`/jobs?view=list&stage=${b.key}`} className="flex items-center gap-2 hover:underline" aria-label={`${b.name}: ${b.n} jobs${b.stale ? ", some stale" : ""}`}>
-                    <span className="w-28 shrink-0 truncate">{b.name}</span>
-                    <span className="h-2 flex-1 rounded-full bg-muted">
-                      <span className={cn("block h-2 rounded-full", b.stale ? "bg-amber-500" : "bg-(--brand-sage)")} style={{ width: `${(b.n / maxBar) * 100}%` }} />
-                    </span>
-                    <span className="w-6 text-right font-semibold tabular-nums">{b.n}</span>
-                  </Link>
+        {main && (
+          <section className="panel min-w-0 p-5">
+            <div className="mb-1 flex items-center justify-between">
+              <h2 className="flex items-center gap-2 font-semibold"><Briefcase className="size-4 text-primary" aria-hidden /> Jobs by stage</h2>
+              <Link href={`/jobs?view=board&pipeline=${main.key}`} className="text-sm font-medium text-primary hover:underline">Open board</Link>
+            </div>
+            <p className="mb-3 text-xs text-muted-foreground">
+              {main.name} · {mainTotal} open{staleStages > 0 && <span className="font-medium text-amber-700 dark:text-amber-400"> · {staleStages} {staleStages === 1 ? "stage has" : "stages have"} a stale job</span>}
+            </p>
+            {/* One strip for the whole pipeline: each stage's share of the open jobs. */}
+            {mainTotal > 0 && (
+              <div className="mb-4 flex h-3 gap-0.5 overflow-hidden rounded-full" aria-hidden>
+                {bars.filter((b) => b.n > 0).map((b) => (
+                  <span key={b.key} title={`${b.name}: ${b.n}`} className={cn("h-full first:rounded-l-full last:rounded-r-full", b.stale ? "bg-amber-500" : "bg-primary")} style={{ flexGrow: b.n, opacity: b.stale ? 1 : 0.55 + 0.45 * (b.n / maxBar) }} />
                 ))}
-                <p className="pt-1 text-muted-foreground">Amber = at least one job past its stale limit.</p>
-              </CardContent>
-            </Card>
-          )}
+              </div>
+            )}
+            <div className="space-y-0.5 text-xs">
+              {bars.map((b) => (
+                <Link key={b.key} href={`/jobs?view=list&stage=${b.key}`} className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-muted/60" aria-label={`${b.name}: ${b.n} jobs${b.stale ? ", some stale" : ""}`}>
+                  <span className={cn("w-28 shrink-0 truncate", b.n === 0 && "text-muted-foreground")}>{b.name}</span>
+                  <span className="h-2.5 flex-1 rounded-full bg-muted">
+                    <span className={cn("block h-2.5 rounded-full", b.stale ? "bg-linear-to-r from-amber-400 to-amber-500" : "bg-linear-to-r from-(--brand-sage) to-primary")} style={{ width: `${(b.n / maxBar) * 100}%` }} />
+                  </span>
+                  <span className={cn("w-6 text-right font-semibold tabular-nums", b.n === 0 && "font-normal text-muted-foreground")}>{b.n}</span>
+                </Link>
+              ))}
+            </div>
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground"><span aria-hidden className="size-2 rounded-full bg-amber-500" /> Amber = at least one job past its stale limit.</p>
+          </section>
+        )}
       </div>
-      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {tiles.map((t) => (
-          <Link key={t.k} href={t.href} className="group rounded-lg border bg-card p-3 hover:border-primary">
-            <div className="text-xs text-muted-foreground">{t.k}</div>
-            <div className="text-2xl font-semibold tabular-nums">{t.v}</div>
-            <div className="text-xs font-medium text-primary group-hover:underline">{t.link} →</div>
-          </Link>
-        ))}
-      </div>
-
     </>
   );
 }

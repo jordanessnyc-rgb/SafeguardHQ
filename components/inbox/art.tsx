@@ -60,3 +60,19 @@ export function Waveform({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/** Shown on Today when nothing is scheduled. */
+export function EmptyDayArt({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 200 140" className={className} fill="none">
+      <ellipse cx="100" cy="78" rx="88" ry="56" fill="var(--color-primary)" fillOpacity="0.07" />
+      <circle cx="158" cy="34" r="14" fill="#f5b942" fillOpacity="0.85" />
+      <path d="M158 12v-6M158 62v-6M136 34h-6M186 34h-6M142 18l-4-4M178 54l-4-4M174 18l4-4M138 54l4-4" stroke="#f5b942" strokeWidth="2" strokeLinecap="round" />
+      <rect x="48" y="36" width="96" height="82" rx="10" fill="var(--color-card)" stroke="var(--color-primary)" strokeOpacity="0.55" strokeWidth="2" />
+      <path d="M48 58h96" stroke="var(--color-primary)" strokeOpacity="0.55" strokeWidth="2" />
+      <path d="M70 28v16M122 28v16" stroke="var(--color-primary)" strokeWidth="3" strokeLinecap="round" />
+      <path d="M80 90l11 11 22-24" stroke="var(--color-primary)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M24 96v8M20 100h8" stroke="#50823C" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}

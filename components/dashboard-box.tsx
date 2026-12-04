@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
  */
 export function DashboardBox({
   title,
+  icon,
   count,
   countLabel,
   preview,
@@ -21,6 +22,8 @@ export function DashboardBox({
   children,
 }: {
   title: string;
+  /** A small icon shown in a tinted tile beside the title. */
+  icon?: ReactNode;
   count: number;
   /** Replaces the big number's caption, e.g. "3 of 8 done". */
   countLabel?: string;
@@ -32,13 +35,19 @@ export function DashboardBox({
   children: ReactNode;
 }) {
   const empty = count === 0;
+  const warn = tone === "warn" && !empty;
   const box = (
     <>
-      <span className="flex items-start justify-between gap-2">
-        <span className="text-sm font-medium">{title}</span>
+      <span className="flex items-center gap-2.5">
+        {icon && (
+          <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg [&_svg]:size-4", empty ? "bg-muted text-muted-foreground" : warn ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300" : "bg-primary/10 text-primary")}>
+            {icon}
+          </span>
+        )}
+        <span className="min-w-0 flex-1 text-sm leading-tight font-medium">{title}</span>
         {!empty && <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />}
       </span>
-      <span className={cn("block text-2xl font-semibold tabular-nums", tone === "warn" && !empty && "text-amber-700 dark:text-amber-400", empty && "text-muted-foreground")}>
+      <span className={cn("block text-3xl leading-9 font-semibold tracking-tight tabular-nums", warn && "text-amber-700 dark:text-amber-400", empty && "text-muted-foreground")}>
         {count}
       </span>
       {progress !== undefined && (
@@ -49,18 +58,18 @@ export function DashboardBox({
       <span className="block truncate text-xs text-muted-foreground">{empty ? "All clear" : (countLabel ?? preview ?? "Click to see all")}</span>
     </>
   );
-  const base = "group flex min-h-28 flex-col gap-1.5 rounded-lg border bg-card p-3 text-left";
+  const base = "group flex min-h-32 flex-col gap-1.5 rounded-2xl bg-card p-4 text-left shadow-card ring-1 ring-black/[0.05] dark:ring-white/10";
 
-  if (empty) return <div className={cn(base, "opacity-70")}>{box}</div>;
+  if (empty) return <div className={cn(base, "bg-card/60 shadow-none")}>{box}</div>;
 
   return (
     <Dialog>
       <DialogTrigger
         className={cn(
           base,
-          "cursor-pointer transition-colors hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-          tone === "primary" && "border-primary/50 bg-sidebar-accent/40",
-          tone === "warn" && "border-amber-300 dark:border-amber-800",
+          "cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-raised hover:ring-primary/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+          tone === "primary" && "bg-sidebar-accent/50 ring-primary/30",
+          tone === "warn" && "ring-amber-300 dark:ring-amber-800",
         )}
         aria-label={`${title}: ${count}. Show all`}
       >
