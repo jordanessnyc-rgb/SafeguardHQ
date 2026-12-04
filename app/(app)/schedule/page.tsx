@@ -23,9 +23,16 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
   const today = nyDate(new Date());
   const date = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
   const days = scheduleDays(date, view);
-  const { data, cfg } = await user.db(async (tx) => ({ data: await loadSchedule(tx, days), cfg: (await tx.select({ hidden: s.settings.calendarHiddenUrls }).from(s.settings))[0] }));
-  // Jordan's own Titan events, read live (not stored); a Titan outage only hides them.
-  const titan = await loadExternal(titanCalendarFromEnv(), days, cfg?.hidden ?? []);
+  // The database and Titan are asked at the same time, not one after the other: Titan (live, not stored)
+  // is the slow one. It needs the hidden-calendar list, which is read first in the same transaction.
+  // A Titan outage only hides its events.
+  const { data, titanP } = await user.db(async (tx) => {
+    const [cfg] = await tx.select({ hidden: s.settings.calendarHiddenUrls }).from(s.settings);
+    // Started, not awaited: it runs while loadSchedule queries the database. (It never rejects.)
+    const titanP = loadExternal(titanCalendarFromEnv(), days, cfg?.hidden ?? []);
+    return { data: await loadSchedule(tx, days), titanP };
+  });
+  const titan = await titanP;
   const step = view === "day" ? 1 : 7;
   const href = (d: string, v = view) => `/schedule?view=${v}&date=${d}`;
   const title =

@@ -42,11 +42,12 @@ export function adminPool(): Pool {
  */
 export async function runAsUser<T>(db: Db, claims: JwtClaims, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
+    // One statement: every statement is a network round trip. set_config('role', …, true) is SET LOCAL ROLE.
     await tx.execute(
       sql`select set_config('request.jwt.claims', ${JSON.stringify(claims)}, true),
-                 set_config('request.jwt.claim.sub', ${claims.sub}, true)`,
+                 set_config('request.jwt.claim.sub', ${claims.sub}, true),
+                 set_config('role', 'authenticated', true)`,
     );
-    await tx.execute(sql`set local role authenticated`);
     return fn(tx);
   });
 }

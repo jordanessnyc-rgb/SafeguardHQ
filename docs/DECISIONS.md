@@ -787,3 +787,32 @@ AIRnyc cases, Government bids and the task list.
 - **AIRnyc stays** (ESS is taking referrals). The SharePoint connection is already built (2026-10-06, Graph mode) and
   waits on AIRnyc IT granting access; the request to send them is in `docs/RUNBOOK.md`.
 - Nothing is deleted and there is no migration. Tests: `tests/unit/features.test.ts`.
+
+## 2026-12-04 — Compliance reminders off; first pass at page speed
+
+**Compliance reminders switched off** (Jordan: "Turn off the compliance reminders"). New flag
+`FEATURES.complianceReminders = false` in `lib/features.ts`:
+- Today no longer shows "licence / insurance expiring" or "compliance cycles due" rows, and the "Deadlines coming up"
+  box is hidden (with bids off too it would always be empty).
+- The daily digest and its text drop both sections.
+- The worker's `compliance` job stops, so no more "next cycle" outreach tasks or expiry-alert tasks are created. System
+  health skips that job. Tasks it already created stay until someone completes them.
+- Nothing is deleted: next-cycle dates, credentials, sub insurance dates and the Compliance page (by address) are intact.
+  Turning the flag back on resumes from where it stopped; closed jobs that built up in the meantime get their outreach
+  tasks then (50 per run).
+
+**Speed** (Jordan: "the software feels very laggy"). Measured locally by logging every statement Postgres received
+per page view; production timings were not available (Vercel keeps no request durations we could read).
+- The app runs in `pdx1`, next to the database, so region mismatch is not the cause.
+- **Every page made ~8 avoidable database round trips.** Each statement is one network trip and they run one after
+  another. Fixed: `runAsUser` sets the claims and the role in one statement instead of two (saves one per
+  transaction, three per page), and the menu's badge counts are one statement instead of five (`lib/nav-counts.ts`).
+  Measured before → after: Today 40 → 32, job page 41 → 33, Messages 29 → 20, Clients 21 → 13, Jobs 22 → 14.
+- **Today waited for Titan's calendar on every visit** (a live CalDAV lookup, up to an 8 s timeout) before sending
+  anything. It now sends the page straight away with visits and tasks, and adds calendar events when Titan answers
+  (`<Suspense>`). The Calendar page asks Titan and the database at the same time instead of one after the other.
+- Not done yet, in order of likely benefit: (1) the sign-in profile lookup is its own transaction on every page (4
+  trips); (2) Today and the job page still make 30+ sequential trips; (3) no page caches anything, so going back to a
+  page redoes all of it; (4) users are in New York and the servers in Oregon (~70 ms per request), which only moving
+  both the app and the database east would change.
+- Tests: `tests/db/nav-counts.test.ts`; the RLS suite covers the one-statement role switch.
