@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { and, count, eq, inArray, isNull, ne, notInArray, sql } from "drizzle-orm";
+import { Suspense } from "react";
 import { Check, Circle, CircleCheck } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -76,6 +77,17 @@ const AGENDA_KIND = {
   task: { label: "Task", className: "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200" },
 } as const;
 
+/** The agenda once Titan has answered: the same list with the calendar events merged in. */
+async function AgendaWithCalendar({ titan, agendaWith }: { titan: ReturnType<typeof loadExternal>; agendaWith: (events: Awaited<ReturnType<typeof loadExternal>>["events"]) => AgendaItem[] }) {
+  const t = await titan;
+  return (
+    <>
+      <AgendaList items={agendaWith(t.events)} />
+      {t.error && <p className="mt-2 text-xs text-muted-foreground">Calendar events couldn&apos;t load right now ({t.error}).</p>}
+    </>
+  );
+}
+
 /** Today's visits, calendar events and my tasks due today, in time order. */
 function AgendaList({ items }: { items: AgendaItem[] }) {
   if (!items.length) return <p className="text-muted-foreground">Nothing on today&apos;s calendar and no tasks due today.</p>;
@@ -138,13 +150,16 @@ export default async function Dashboard() {
     return { pipelines, openJobs, openCases, stops, dueToday, hiddenCalendars: cal?.hidden ?? [], needs, setup };
   });
 
-  // Titan calendar events for today, read live like the Calendar page (a Titan outage only hides them).
-  const titan = await loadExternal(titanCalendarFromEnv(), [today], d.hiddenCalendars);
-  const agenda = buildAgenda({
-    visits: d.stops.map((st) => ({ ...st, service: label(SERVICE_LABELS, st.serviceCode) })),
-    events: titan.events,
-    tasks: d.dueToday.map((t) => ({ ...t, contactName: [t.first, t.last].filter(Boolean).join(" ") || null })),
-  });
+  // Titan calendar events for today are read live (a Titan outage only hides them). Titan can take
+  // seconds to answer, so the page doesn't wait for it: the request starts here, the page is sent with
+  // visits and tasks, and the calendar events are added to the list when Titan replies (<Suspense> below).
+  const titan = loadExternal(titanCalendarFromEnv(), [today], d.hiddenCalendars);
+  const agendaWith = (events: Awaited<typeof titan>["events"]) =>
+    buildAgenda({
+      visits: d.stops.map((st) => ({ ...st, service: label(SERVICE_LABELS, st.serviceCode) })),
+      events,
+      tasks: d.dueToday.map((t) => ({ ...t, contactName: [t.first, t.last].filter(Boolean).join(" ") || null })),
+    });
 
   const count_ = (...stages: string[]) => d.openJobs.filter((j) => stages.includes(j.stage)).length;
 
@@ -164,7 +179,8 @@ export default async function Dashboard() {
 
   const setupLeft = d.setup.filter((i) => !i.done).length;
   // needs is already sorted most-urgent first, so each box keeps that order.
-  const groups = GROUPS.filter((g) => isOwner || !g.ownerOnly).map((g) => ({ ...g, items: d.needs.filter((n) => g.kinds.includes(n.kind)) }));
+  // The Deadlines box only holds compliance and bid reminders; with both switched off it would always be empty.
+  const groups = GROUPS.filter((g) => (isOwner || !g.ownerOnly) && (g.key !== "deadlines" || FEATURES.complianceReminders || FEATURES.bids)).map((g) => ({ ...g, items: d.needs.filter((n) => g.kinds.includes(n.kind)) }));
 
   const tiles = [
     { k: "Open jobs", v: d.openJobs.length, href: "/jobs?view=list", link: "All open jobs" },
@@ -225,8 +241,16 @@ export default async function Dashboard() {
               <Link href={`/schedule?view=day&date=${today}`} className="text-sm font-medium text-primary hover:underline">Open calendar</Link>
             </CardHeader>
             <CardContent className="text-sm">
-              <AgendaList items={agenda} />
-              {titan.error && <p className="mt-2 text-xs text-muted-foreground">Calendar events couldn&apos;t load right now ({titan.error}).</p>}
+              <Suspense
+                fallback={
+                  <>
+                    <AgendaList items={agendaWith([])} />
+                    <p className="mt-2 text-xs text-muted-foreground" role="status">Loading calendar events…</p>
+                  </>
+                }
+              >
+                <AgendaWithCalendar titan={titan} agendaWith={agendaWith} />
+              </Suspense>
               {FEATURES.route && d.stops.length > 1 && (
                 <Link href="/route" className="mt-3 inline-block text-xs font-medium text-primary hover:underline">Plan today&apos;s route ({d.stops.length} stops)</Link>
               )}

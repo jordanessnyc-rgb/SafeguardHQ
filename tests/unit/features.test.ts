@@ -16,8 +16,9 @@ describe("switched-off features", () => {
     expect(NEW_ITEMS.map((i) => i.href)).toContain("/airnyc/new");
   });
 
-  it("stop the bid background jobs with the bids feature", () => {
+  it("stop the bid and compliance-reminder background jobs", () => {
     expect(FEATURES.bids).toBe(false);
-    expect(STOPPED_TASKS).toEqual(["bids-city-record", "bids-email"]);
+    expect(FEATURES.complianceReminders).toBe(false);
+    expect(STOPPED_TASKS).toEqual(["bids-city-record", "bids-email", "compliance"]);
   });
 });
