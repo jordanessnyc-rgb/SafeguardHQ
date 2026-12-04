@@ -14,7 +14,7 @@ export function AssignForm({ action, members, current }: { action: (prev: Action
         name="assignee"
         defaultValue={current}
         aria-label="Assign this conversation"
-        className="h-8 w-auto min-w-44 text-sm"
+        className="h-7 w-auto max-w-56 text-xs"
         onChange={(e) => e.currentTarget.form?.requestSubmit()}
       >
         <option value="">Nobody (unassigned)</option>

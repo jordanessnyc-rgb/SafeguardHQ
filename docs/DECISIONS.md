@@ -816,3 +816,23 @@ per page view; production timings were not available (Vercel keeps no request du
   page redoes all of it; (4) users are in New York and the servers in Oregon (~70 ms per request), which only moving
   both the app and the database east would change.
 - Tests: `tests/db/nav-counts.test.ts`; the RLS suite covers the one-statement role switch.
+
+## 2026-12-04 — Messages redesign
+
+Jordan asked for Messages to look and feel more like finished software. Looks only; nothing about what
+is sent, to whom, or who can see what has changed.
+
+- One shared header for every Messages screen (`components/inbox/messages-header.tsx`): a green band
+  with the counts that matter (Unread, Needs reply, Unassigned, To file) and the New button, then one
+  row with the Email | Phone & texts switch and the folders. Conversations, the filing boxes and
+  Drafts & approvals all use it.
+- New "Needs reply" filter (`waiting` in `CONV_TABS`): conversations whose last message came from the
+  other person. It is worked out from the list already loaded, so it costs no extra database trip.
+- Conversation list: filters are labelled pills instead of six icon columns; unread rows are tinted.
+- Thread: texts are chat bubbles (ours in green), emails are cards with the subject on top, calls are
+  cards that say Incoming / Outgoing / Missed. The assignment picker sits on its own line under the
+  name so the name is never squeezed.
+- Reply box: Text / Email / Internal comment are visible tabs instead of a hidden dropdown.
+- On a phone, an open conversation hides the header so the thread gets the whole screen.
+- Artwork is inline SVG (`components/inbox/art.tsx`), no image files or outside requests. The sound-wave
+  strip on call cards is decoration, not the real audio.

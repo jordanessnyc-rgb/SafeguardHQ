@@ -12,7 +12,7 @@ import { keySql, notesFor, ownerSql, type InboxView } from "./inbox";
 import { conversationWhere } from "@/lib/inbox/conversations";
 import { CHANNEL_TYPES, channelTypeSql, readKey, type MsgChannel } from "@/lib/inbox/channel";
 
-export const CONV_TABS = ["unread", "all", "recent", "starred", "unknown", "mentions"] as const;
+export const CONV_TABS = ["unread", "waiting", "all", "recent", "starred", "unknown", "mentions"] as const;
 export type ConvTab = (typeof CONV_TABS)[number];
 
 export type ConversationRow = {
@@ -126,6 +126,8 @@ export async function listConversations(tx: Tx, opts: { me: string; channel: Msg
 export function filterConversations(rows: ConversationRow[], view: InboxView, tab: ConvTab, tagged: Set<string> = new Set()): ConversationRow[] {
   const scoped = rows.filter((r) => (view === "mine" ? r.mine : view === "unassigned" ? !r.owned : true));
   if (tab === "unread") return scoped.filter((r) => r.unread > 0);
+  // Needs a reply: the last thing said in the conversation came from them, not from ESS.
+  if (tab === "waiting") return scoped.filter((r) => r.lastDirection === "INBOUND");
   if (tab === "starred") return scoped.filter((r) => r.starred);
   if (tab === "unknown") return scoped.filter((r) => !r.contactId);
   if (tab === "mentions") return scoped.filter((r) => tagged.has(r.key));

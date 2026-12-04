@@ -168,6 +168,8 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
     expect(toby).toMatchObject({ firstName: "Toby", unread: 2, starred: false, snippet: "Stop" });
     expect(rows.filter((r) => r.key === key)).toHaveLength(1);
     expect(filterConversations(rows, "team", "unread").map((r) => r.key)).toContain(key);
+    // "Needs reply" is every conversation whose last message came from them.
+    expect(filterConversations(rows, "team", "waiting").map((r) => r.key)).toEqual(rows.filter((r) => r.lastDirection === "INBOUND").map((r) => r.key));
 
     await va.as(async (tx) => {
       await markConversationRead(tx, va.id, [key], "phone");

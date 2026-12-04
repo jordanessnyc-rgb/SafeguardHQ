@@ -6,14 +6,15 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ActionForm, SubmitButton } from "@/components/forms";
-import { EmptyState, PageHeader } from "@/components/page-header";
+import { FolderInput, MailOpen, PenLine } from "lucide-react";
+import { EmptyState } from "@/components/page-header";
 import { requireStaff } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
 import { fmtDate, personName, titleCase } from "@/lib/labels";
 import { formatPhone } from "@/lib/phone";
-import { QueueKeyboard, QueueTabs } from "@/components/review-queue";
+import { QueueKeyboard } from "@/components/review-queue";
 import { inboxReviewWhere } from "@/lib/queues";
-import { ChannelSwitch } from "@/components/inbox/channel-switch";
+import { MessagesHeader } from "@/components/inbox/messages-header";
 import { CHANNEL_TYPES, isChannel, type MsgChannel } from "@/lib/inbox/channel";
 import { unreadByChannel } from "@/lib/team/conversations";
 import { approveAndSend, discardMessage } from "../comms/actions";
@@ -44,14 +45,23 @@ export default async function OutboxPage({ searchParams }: PageProps<"/outbox">)
     };
   });
 
+  const toApprove = pending.filter((p) => p.m.status === "DRAFT" || p.m.status === "FAILED").length;
   return (
     <>
-      <PageHeader
-        title="Messages"
+      <MessagesHeader
+        channel={ch}
+        active="outbox"
         description={`Review saved ${ch === "phone" ? "text" : "email"} drafts and failed sends. Approve & send delivers the message; Discard removes it from this queue.`}
-        actions={<QueueTabs active="outbox" channel={ch} toFile={toFile} toApprove={pending.filter((p) => p.m.status === "DRAFT" || p.m.status === "FAILED").length} />}
+        stats={[
+          { label: "Unread", value: channelUnread[ch], href: `/inbox?${ch === "phone" ? "ch=phone&" : ""}tab=unread`, icon: MailOpen, hot: true },
+          { label: "To file", value: toFile, href: `/inbox?${ch === "phone" ? "ch=phone&" : ""}box=review`, icon: FolderInput },
+          { label: "To approve", value: toApprove, href: `/outbox${ch === "phone" ? "?ch=phone" : ""}`, icon: PenLine },
+        ]}
+        toFile={toFile}
+        toApprove={toApprove}
+        channelUnread={channelUnread}
+        channelHref={(c) => (c === "phone" ? "/outbox?ch=phone" : "/outbox")}
       />
-      <ChannelSwitch active={ch} unread={channelUnread} hrefFor={(c) => (c === "phone" ? "/outbox?ch=phone" : "/outbox")} />
       {pending.length === 0 ? (
         <EmptyState>{ch === "phone" ? "No texts waiting for approval." : "No emails waiting for approval."}</EmptyState>
       ) : (
