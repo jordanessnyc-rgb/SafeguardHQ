@@ -138,7 +138,9 @@ describe.skipIf(!hasTestDb)("compliance calendar + expiry alerts (database)", ()
     const d = await buildDigest(t.db, now);
     expect(d.expiring.map((e) => e.name)).toEqual(expect.arrayContaining(["EPA Lead Risk Assessor", "Apex Abatement — insurance (COI)"]));
     expect(d.cyclesDue.map((c) => c.due)).toContain("2026-11-01");
-    const { text } = renderDigestText(d);
+    // Compliance reminders are switched off in lib/features.ts; the digest shows them only when asked.
+    expect(renderDigestText(d).text).not.toMatch(/EXPIRING|COMPLIANCE CYCLES/);
+    const { text } = renderDigestText(d, "", { bids: false, complianceReminders: true });
     expect(text).toContain("LICENSES & INSURANCE EXPIRING");
     expect(text).toContain("COMPLIANCE CYCLES DUE IN 60 DAYS");
   });

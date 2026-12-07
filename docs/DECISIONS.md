@@ -788,6 +788,68 @@ AIRnyc cases, Government bids and the task list.
   waits on AIRnyc IT granting access; the request to send them is in `docs/RUNBOOK.md`.
 - Nothing is deleted and there is no migration. Tests: `tests/unit/features.test.ts`.
 
+## 2026-12-04 — Compliance reminders off; first pass at page speed
+
+**Compliance reminders switched off** (Jordan: "Turn off the compliance reminders"). New flag
+`FEATURES.complianceReminders = false` in `lib/features.ts`:
+- Today no longer shows "licence / insurance expiring" or "compliance cycles due" rows, and the "Deadlines coming up"
+  box is hidden (with bids off too it would always be empty).
+- The daily digest and its text drop both sections.
+- The worker's `compliance` job stops, so no more "next cycle" outreach tasks or expiry-alert tasks are created. System
+  health skips that job. Tasks it already created stay until someone completes them.
+- Nothing is deleted: next-cycle dates, credentials, sub insurance dates and the Compliance page (by address) are intact.
+  Turning the flag back on resumes from where it stopped; closed jobs that built up in the meantime get their outreach
+  tasks then (50 per run).
+
+**Speed** (Jordan: "the software feels very laggy"). Measured locally by logging every statement Postgres received
+per page view; production timings were not available (Vercel keeps no request durations we could read).
+- The app runs in `pdx1`, next to the database, so region mismatch is not the cause.
+- **Every page made ~8 avoidable database round trips.** Each statement is one network trip and they run one after
+  another. Fixed: `runAsUser` sets the claims and the role in one statement instead of two (saves one per
+  transaction, three per page), and the menu's badge counts are one statement instead of five (`lib/nav-counts.ts`).
+  Measured before → after: Today 40 → 32, job page 41 → 33, Messages 29 → 20, Clients 21 → 13, Jobs 22 → 14.
+- **Today waited for Titan's calendar on every visit** (a live CalDAV lookup, up to an 8 s timeout) before sending
+  anything. It now sends the page straight away with visits and tasks, and adds calendar events when Titan answers
+  (`<Suspense>`). The Calendar page asks Titan and the database at the same time instead of one after the other.
+- Not done yet, in order of likely benefit: (1) the sign-in profile lookup is its own transaction on every page (4
+  trips); (2) Today and the job page still make 30+ sequential trips; (3) no page caches anything, so going back to a
+  page redoes all of it; (4) users are in New York and the servers in Oregon (~70 ms per request), which only moving
+  both the app and the database east would change.
+- Tests: `tests/db/nav-counts.test.ts`; the RLS suite covers the one-statement role switch.
+
+## 2026-12-04 — Messages redesign
+
+Jordan asked for Messages to look and feel more like finished software. Looks only; nothing about what
+is sent, to whom, or who can see what has changed.
+
+- One shared header for every Messages screen (`components/inbox/messages-header.tsx`): a green band
+  with the counts that matter (Unread, Needs reply, Unassigned, To file) and the New button, then one
+  row with the Email | Phone & texts switch and the folders. Conversations, the filing boxes and
+  Drafts & approvals all use it.
+- New "Needs reply" filter (`waiting` in `CONV_TABS`): conversations whose last message came from the
+  other person. It is worked out from the list already loaded, so it costs no extra database trip.
+- Conversation list: filters are labelled pills instead of six icon columns; unread rows are tinted.
+- Thread: texts are chat bubbles (ours in green), emails are cards with the subject on top, calls are
+  cards that say Incoming / Outgoing / Missed. The assignment picker sits on its own line under the
+  name so the name is never squeezed.
+- Reply box: Text / Email / Internal comment are visible tabs instead of a hidden dropdown.
+- On a phone, an open conversation hides the header so the thread gets the whole screen.
+- Artwork is inline SVG (`components/inbox/art.tsx`), no image files or outside requests. The sound-wave
+  strip on call cards is decoration, not the real audio.
+
+## 2026-12-04 — Today redesign
+
+Looks only; the same numbers, lists and links as before. (A first version with a green header band
+like Messages was dropped the same day: Jordan wanted something more modern.)
+
+- A grid of rounded cards. One dark summary card carries the greeting, a one-line summary
+  ("2 visits today, and 7 things need you"), the New job / New property buttons and a ring showing how
+  many things are waiting, split by box (amber for a box with something late).
+- "Needs you" is one card of slim rows (`DashboardBox variant="row"`); each still opens its full list.
+- The four totals are their own cards, moved up from the bottom of the page.
+- Today's schedule is a timeline; an empty day shows a small illustration.
+- "Jobs by stage" is a column per stage on wide screens and one slim bar per stage on narrower ones.
+
 ## 2026-11-25 — Automation part 1: tags
 
 - **Not in SPEC.** Requested on 2026-11-25 (with Jordan's approval) as the first of three parts of a HubSpot/GoHighLevel-style automation system: (1) tags, (2) a workflow engine with triggers, conditions and steps, (3) the remaining triggers. Each part ships as its own PR.

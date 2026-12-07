@@ -15,15 +15,16 @@ type Props = {
   /** Preset the channel/recipient (e.g. "New text" from a conversation). */
   initial?: ComposeInitial;
   label?: string;
+  className?: string;
 };
 
 /** "New message" button that opens a compose dialog to anyone — an address or number typed in. */
-export function NewMessageButton({ lines, templates, defaultFromEmail, isOwner, initial, label = "New message" }: Props) {
+export function NewMessageButton({ lines, templates, defaultFromEmail, isOwner, initial, label = "New message", className }: Props) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
   return (
     <>
-      <Button type="button" size="sm" onClick={() => setOpen(true)}>
+      <Button type="button" size="sm" className={className} onClick={() => setOpen(true)}>
         <PenSquare /> {label}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

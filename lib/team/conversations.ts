@@ -12,7 +12,7 @@ import { keySql, notesFor, ownerSql, type InboxView } from "./inbox";
 import { conversationWhere } from "@/lib/inbox/conversations";
 import { CHANNEL_TYPES, channelTypeSql, readKey, type MsgChannel } from "@/lib/inbox/channel";
 
-export const CONV_TABS = ["unread", "all", "recent", "starred", "unknown", "mentions"] as const;
+export const CONV_TABS = ["unread", "waiting", "all", "recent", "starred", "unknown", "mentions"] as const;
 export type ConvTab = (typeof CONV_TABS)[number];
 
 export type ConversationRow = {
@@ -126,6 +126,8 @@ export async function listConversations(tx: Tx, opts: { me: string; channel: Msg
 export function filterConversations(rows: ConversationRow[], view: InboxView, tab: ConvTab, tagged: Set<string> = new Set()): ConversationRow[] {
   const scoped = rows.filter((r) => (view === "mine" ? r.mine : view === "unassigned" ? !r.owned : true));
   if (tab === "unread") return scoped.filter((r) => r.unread > 0);
+  // Needs a reply: the last thing said in the conversation came from them, not from ESS.
+  if (tab === "waiting") return scoped.filter((r) => r.lastDirection === "INBOUND");
   if (tab === "starred") return scoped.filter((r) => r.starred);
   if (tab === "unknown") return scoped.filter((r) => !r.contactId);
   if (tab === "mentions") return scoped.filter((r) => tagged.has(r.key));
@@ -142,21 +144,21 @@ export type ThreadItem =
  * opened that conversation in that channel, or the last 7 days if never). Cheap enough for the menu badge.
  */
 export async function unreadByChannel(tx: Tx, me: string): Promise<Record<MsgChannel, number>> {
-  const one = async (ch: MsgChannel) => {
-    const res = await tx.execute<{ n: number }>(sql`
+  const res = await tx.execute<{ email: number; phone: number }>(sql`select ${unreadCountSql(me, "email")} as email, ${unreadCountSql(me, "phone")} as phone`);
+  return { email: Number(res.rows[0]?.email ?? 0), phone: Number(res.rows[0]?.phone ?? 0) };
+}
+
+/** The unread count for one channel as a scalar subquery, so several counts can share one statement. */
+export const unreadCountSql = (me: string, ch: MsgChannel) => sql`(
       with r as (${readsCte(me, ch)})
-      select count(*)::int as n
+      select count(*)::int
       from (
         select ${keySql} as key, ${col(s.activities.occurredAt)} as occurred_at
         from ${s.activities}
         where ${channelTypeSql(ch)} and ${live} and ${col(s.activities.direction)} = 'INBOUND' and ${col(s.activities.occurredAt)} > now() - interval '180 days'
       ) m
       left join r on r.conversation_key = m.key
-      where m.occurred_at > coalesce(r.last_read_at, now() - interval '7 days')`);
-    return Number(res.rows[0]?.n ?? 0);
-  };
-  return { email: await one("email"), phone: await one("phone") };
-}
+      where m.occurred_at > coalesce(r.last_read_at, now() - interval '7 days'))`;
 
 /** Everything in one conversation in one channel, oldest first: its emails (or its texts and calls) and the team's internal comments on them. */
 export async function loadThread(tx: Tx, key: string, channel: MsgChannel): Promise<ThreadItem[]> {

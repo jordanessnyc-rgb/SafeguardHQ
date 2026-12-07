@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Archive, FolderInput, Inbox, type LucideIcon, MessagesSquare, PenLine, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 import type { MsgChannel } from "@/lib/inbox/channel";
@@ -15,27 +16,28 @@ export function QueueTabs({ active, toFile, toApprove, channel = "email" }: { ac
     const sp = new URLSearchParams({ ...(channel === "phone" ? { ch: "phone" } : {}), ...(box ? { box } : {}) });
     return sp.size ? `${path}?${sp}` : path;
   };
-  const tab = (key: MessageBox, href: string, label: string, n?: number) => (
+  const tab = (key: MessageBox, href: string, label: string, Icon: LucideIcon, n?: number) => (
     <Link
       href={href}
       aria-current={active === key ? "page" : undefined}
       className={cn(
-        "flex h-8 items-center gap-1.5 rounded-lg px-3 text-sm transition-colors",
+        "flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-sm whitespace-nowrap transition-colors lg:max-[1399px]:px-2.5",
         active === key ? "bg-card font-semibold text-primary shadow-card ring-1 ring-black/[0.05]" : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
       )}
     >
+      <Icon className="size-4 lg:max-[1399px]:hidden" aria-hidden />
       {label}
       {n !== undefined && <span className={cn("rounded-full px-1.5 text-xs tabular-nums", n ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>{n}</span>}
     </Link>
   );
   return (
-    <nav aria-label="Messages" className="inline-flex flex-wrap gap-0.5 rounded-xl bg-muted p-1">
-      {tab("conversations", to("/inbox"), "Conversations")}
-      {tab("review", to("/inbox", "review"), "To file", toFile)}
-      {tab("inbox", to("/inbox", "inbox"), "Inbox")}
-      {tab("sent", to("/inbox", "sent"), "Sent")}
-      {tab("archived", to("/inbox", "archived"), "Archived")}
-      {tab("outbox", to("/outbox"), "Drafts & approvals", toApprove)}
+    <nav aria-label="Messages" className="flex max-w-full gap-0.5 overflow-x-auto rounded-xl bg-muted p-1">
+      {tab("conversations", to("/inbox"), "Conversations", MessagesSquare)}
+      {tab("review", to("/inbox", "review"), "To file", FolderInput, toFile)}
+      {tab("inbox", to("/inbox", "inbox"), "Inbox", Inbox)}
+      {tab("sent", to("/inbox", "sent"), "Sent", Send)}
+      {tab("archived", to("/inbox", "archived"), "Archived", Archive)}
+      {tab("outbox", to("/outbox"), "Drafts & approvals", PenLine, toApprove)}
     </nav>
   );
 }

@@ -24,7 +24,8 @@ import {
 
 import { HIDDEN_PATHS } from "@/lib/features";
 
-export type NavCounts = { tasks: number; inbox: number; outbox: number; chat: number };
+import type { NavCounts } from "@/lib/nav-counts";
+export type { NavCounts };
 type CountKey = keyof NavCounts;
 export type NavItem = { href: string; label: string; icon: LucideIcon; ownerOnly?: boolean; aiOnly?: boolean; count?: CountKey; urgent?: boolean };
 
