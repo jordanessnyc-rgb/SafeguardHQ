@@ -945,3 +945,19 @@ SPEC §6.1 said an unknown caller/texter gets a Lead contact plus a "New inbound
 worked them (597 open and overdue), so at the team's request the CRM no longer creates the task, and
 migration 0047 deletes the open ones. The Lead contact and the call/text in Messages are unchanged. If
 the team wants the reminder back, they can build it as an Automation.
+
+## 2026-12-07 — "Violation outreach" workspace
+
+The nightly NYC Open Data check creates "New violations at … — draft outreach" to-dos. At the team's
+request they now have their own page, Workspaces → Violation outreach (same table as Team to-dos, grouped
+by due date by default, no "+ Add item"), and no longer appear on Team to-dos. Each row shows a
+"Violation outreach" label and a link to the property. Matched on source SYSTEM_RULE + the title suffix
+(lib/tasks/outreach.ts), so no schema change.
+
+## 2026-12-07 — Team to-dos: person buttons, columns, notes
+
+At the team's request: "By person" shows a button per staff member (Everyone / each person / Not
+assigned); picking one shows only that person's to-dos, by due date. "By due date" is now side-by-side
+columns, one per person, most urgent first (overdue on top, no date last). Every to-do has a Notes box
+(stored in `tasks.description`, saved on blur). The Violation outreach workspace keeps the time-bucket
+layout. There's no separate priority field yet; "urgency" is the due date.

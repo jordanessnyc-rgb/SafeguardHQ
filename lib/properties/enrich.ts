@@ -6,6 +6,7 @@ import { and, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import * as s from "@/db/schema";
 import type { Db, Tx } from "@/lib/db";
 import { fetchPropertyData, type EnrichmentResult } from "@/lib/integrations/nyc-open-data";
+import { OUTREACH_TITLE_SUFFIX } from "@/lib/tasks/outreach";
 
 type Conn = Db | Tx;
 
@@ -92,7 +93,7 @@ export async function enrichProperty(
       .map(([src, n]) => `${n} ${src}`)
       .join(", ");
     await conn.insert(s.tasks).values({
-      title: `New violations at ${property.addressLine}: ${bySource} — draft outreach`,
+      title: `New violations at ${property.addressLine}: ${bySource} ${OUTREACH_TITLE_SUFFIX}`,
       description: newOpen
         .slice(0, 20)
         .map((v) => `• [${v.source}${v.class ? ` class ${v.class}` : ""}] ${v.issuedDate ?? ""} ${v.description ?? ""}`)

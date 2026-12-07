@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { BoardGroup, BoardItem, BoardStatus } from "@/lib/tasks/board";
+import { isViolationOutreach, OUTREACH_LABEL } from "@/lib/tasks/outreach";
 import { cn } from "@/lib/utils";
 import { addBoardItem, updateBoardItem } from "./actions";
 
@@ -14,10 +15,11 @@ const STATUS: Record<BoardStatus, { label: string; cls: string }> = {
   DONE: { label: "Done", cls: "bg-emerald-600 text-white" },
   CANCELED: { label: "Not needed", cls: "bg-zinc-300 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200" },
 };
+type Field = "title" | "notes" | "assignee" | "status" | "dueAt";
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 const ymd = (d: Date | null) => (d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : "");
 
-function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: string; name: string }[]; today: string; onSave: (id: string, field: "title" | "assignee" | "status" | "dueAt", v: string) => void }) {
+function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: string; name: string }[]; today: string; onSave: (id: string, field: Field, v: string) => void }) {
   const [title, setTitle] = useState(item.title);
   const person = staff.find((p) => p.id === item.assignee);
   const due = ymd(item.dueAt);
@@ -34,13 +36,19 @@ function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: str
           aria-label="Item"
           className={cn("w-full rounded bg-transparent px-1 py-0.5 outline-none hover:bg-muted/60 focus:bg-card focus:ring-1 focus:ring-primary/40", done && "text-muted-foreground line-through")}
         />
-        {(item.jobNumber || item.contactName || item.source !== "MANUAL") && (
-          <span className="flex flex-wrap gap-x-2 px-1 text-[11px] text-muted-foreground">
+        {(item.jobNumber || item.contactName || item.propertyAddress || item.source !== "MANUAL") && (
+          <span className="flex flex-wrap items-center gap-x-2 px-1 text-[11px] text-muted-foreground">
             {item.jobId && <Link href={`/jobs/${item.jobId}`} className="font-mono text-primary hover:underline">{item.jobNumber}</Link>}
             {item.contactId && item.contactName && <Link href={`/contacts/${item.contactId}`} className="hover:underline">{item.contactName}</Link>}
-            {item.source !== "MANUAL" && <span>auto-created</span>}
+            {item.propertyId && item.propertyAddress && <Link href={`/properties/${item.propertyId}`} className="hover:underline">{item.propertyAddress}</Link>}
+            {isViolationOutreach(item) ? (
+              <span className="rounded-full bg-[#bb3354]/10 px-1.5 py-px font-medium text-[#bb3354] dark:bg-[#bb3354]/25 dark:text-[#ff8fa8]">{OUTREACH_LABEL}</span>
+            ) : (
+              item.source !== "MANUAL" && <span>auto-created</span>
+            )}
           </span>
         )}
+        <Notes item={item} onSave={onSave} />
       </div>
       <label role="cell" className="relative flex items-center gap-2 border-l border-border/60 px-2 max-md:border-l-0">
         <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold", person ? "bg-primary/15 text-primary" : "border border-dashed border-muted-foreground/50 text-muted-foreground")}>{person ? initials(person.name) : "+"}</span>
@@ -58,6 +66,87 @@ function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: str
       <label role="cell" className="flex items-center border-l border-border/60 px-2 max-md:row-start-2">
         <input type="date" value={due} onChange={(e) => onSave(item.id, "dueAt", e.target.value)} aria-label="Due date" className={cn("w-full bg-transparent py-1.5 text-sm outline-none", late ? "font-medium text-destructive" : !due && "text-muted-foreground")} />
       </label>
+    </div>
+  );
+}
+
+/** Notes for a to-do: a small box that grows as you type and saves when you click away. */
+function Notes({ item, onSave }: { item: BoardItem; onSave: (id: string, field: Field, v: string) => void }) {
+  const [notes, setNotes] = useState(item.notes ?? "");
+  return (
+    <textarea
+      value={notes}
+      onChange={(e) => setNotes(e.target.value)}
+      onBlur={() => notes.trim() !== (item.notes ?? "").trim() && onSave(item.id, "notes", notes)}
+      placeholder="Add notes…"
+      aria-label="Notes"
+      rows={1}
+      className="field-sizing-content w-full resize-none rounded bg-transparent px-1 py-0.5 text-xs text-muted-foreground outline-none placeholder:text-muted-foreground/60 hover:bg-muted/60 focus:bg-card focus:text-foreground focus:ring-1 focus:ring-primary/40"
+    />
+  );
+}
+
+/** One to-do as a card in a person's column (Team to-dos → By due date). */
+function Card({ item, today, onSave }: { item: BoardItem; today: string; onSave: (id: string, field: Field, v: string) => void }) {
+  const [title, setTitle] = useState(item.title);
+  const due = ymd(item.dueAt);
+  const late = due && due < today;
+  return (
+    <li className={cn("rounded-md border bg-card p-2 shadow-xs", late && "border-destructive/40")}>
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        onBlur={() => title.trim() !== item.title && onSave(item.id, "title", title)}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        aria-label="Item"
+        className="w-full rounded bg-transparent px-1 py-0.5 text-sm font-medium outline-none hover:bg-muted/60 focus:ring-1 focus:ring-primary/40"
+      />
+      {(item.jobNumber || item.contactName || item.propertyAddress) && (
+        <span className="flex flex-wrap gap-x-2 px-1 text-[11px] text-muted-foreground">
+          {item.jobId && <Link href={`/jobs/${item.jobId}`} className="font-mono text-primary hover:underline">{item.jobNumber}</Link>}
+          {item.contactId && item.contactName && <Link href={`/contacts/${item.contactId}`} className="hover:underline">{item.contactName}</Link>}
+          {item.propertyId && item.propertyAddress && <Link href={`/properties/${item.propertyId}`} className="hover:underline">{item.propertyAddress}</Link>}
+        </span>
+      )}
+      <Notes item={item} onSave={onSave} />
+      <div className="mt-1 flex items-center gap-2">
+        <label className="relative h-7 flex-1">
+          <span className={cn("pointer-events-none absolute inset-0 flex items-center justify-center rounded text-xs font-medium", STATUS[item.status].cls)}>{STATUS[item.status].label}</span>
+          <select value={item.status} onChange={(e) => onSave(item.id, "status", e.target.value)} aria-label="Status" className="h-full w-full cursor-pointer opacity-0">
+            {(Object.keys(STATUS) as BoardStatus[]).map((k) => <option key={k} value={k}>{STATUS[k].label}</option>)}
+          </select>
+        </label>
+        <input type="date" value={due} onChange={(e) => onSave(item.id, "dueAt", e.target.value)} aria-label="Due date" className={cn("h-7 rounded border bg-transparent px-1 text-xs outline-none", late ? "font-medium text-destructive" : !due && "text-muted-foreground")} />
+      </div>
+    </li>
+  );
+}
+
+/** Team to-dos → By due date: one column per person, most urgent at the top. */
+export function ColumnsView({ groups, today }: { groups: BoardGroup[]; today: string }) {
+  const [, start] = useTransition();
+  const save = (id: string, field: Field, v: string) =>
+    start(async () => {
+      const r = await updateBoardItem(id, field, v);
+      if (r.error) toast.error(r.error);
+    });
+  return (
+    <div className="-mx-4 overflow-x-auto px-4 pb-2">
+      <div className="grid auto-cols-[minmax(16rem,1fr)] grid-flow-col gap-3">
+        {groups.map((g) => (
+          <section key={g.key} aria-label={g.title} className="flex min-w-0 flex-col rounded-lg border border-border/70 bg-muted/30" style={{ boxShadow: `inset 0 4px 0 ${g.color}` }}>
+            <h2 className="flex items-center gap-2 px-3 pb-1.5 pt-3 text-sm font-semibold" style={{ color: g.color }}>
+              {g.title}
+              <span className="text-xs font-normal text-muted-foreground">{g.items.length}</span>
+            </h2>
+            <ol className="flex-1 space-y-2 px-2 pb-2">
+              {g.items.map((it) => <Card key={`${it.id}-${it.title}`} item={it} today={today} onSave={save} />)}
+              {g.items.length === 0 && <li className="px-1 py-2 text-xs text-muted-foreground">Nothing due.</li>}
+            </ol>
+            {g.add && <AddRow group={g} color={g.color} />}
+          </section>
+        ))}
+      </div>
     </div>
   );
 }
@@ -92,7 +181,7 @@ function AddRow({ group, color }: { group: BoardGroup; color: string }) {
 export function BoardView({ groups, staff, today }: { groups: BoardGroup[]; staff: { id: string; name: string }[]; today: string }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({ done: true });
   const [, start] = useTransition();
-  const save = (id: string, field: "title" | "assignee" | "status" | "dueAt", v: string) =>
+  const save = (id: string, field: Field, v: string) =>
     start(async () => {
       const r = await updateBoardItem(id, field, v);
       if (r.error) toast.error(r.error);
