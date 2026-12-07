@@ -34,6 +34,7 @@ import { addMessageNoteAction, addMessageTaskAction, toggleTaskDoneAction } from
 import { reviewActivity } from "../comms/actions";
 import { assignmentFor, keySql, teamMembers, type InboxView } from "@/lib/team/inbox";
 import { loadContactPanel } from "@/lib/team/contact-panel";
+import { listTags, tagParam, tagsForMany, type Tag } from "@/lib/tags";
 import { CONV_TABS, filterConversations, listConversations, loadThread, markConversationRead, unreadByChannel, type ConvTab } from "@/lib/team/conversations";
 import { ConversationsView } from "./conversations-view";
 import { MessagesHeader } from "@/components/inbox/messages-header";
@@ -833,8 +834,14 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
   const view: InboxView = sp.view === "mine" || sp.view === "unassigned" ? sp.view : "team";
   const tab: ConvTab = CONV_TABS.find((t) => t === sp.tab) ?? "all";
   const c = typeof sp.c === "string" && /^[cpdem]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
+  const tag = tagParam(sp.tag);
   const data = await user.db(async (tx) => {
-    const all = await listConversations(tx, { me: user.id, q, channel: ch });
+    let all = await listConversations(tx, { me: user.id, q, channel: ch });
+    if (tag) {
+      // "Tagged …" filter: only conversations with a person carrying that tag.
+      const tagged = new Set((await tx.select({ id: s.contactTags.contactId }).from(s.contactTags).where(eq(s.contactTags.tagId, tag))).map((r) => r.id));
+      all = all.filter((r) => r.contactId && tagged.has(r.contactId));
+    }
     // @ Mentions: conversations with a note that tags me and that I haven't opened since.
     const tg = await loadTagged(tx, user.id);
     const taggedKeys = new Set(
@@ -852,8 +859,14 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
     }
     const scoped = filterConversations(all, view, "all");
     const protectedConv = thread.some((i) => i.kind === "message" && (i.a.sensitive || i.a.airnycCaseId));
+    const rows = filterConversations(all, view, tab, taggedKeys);
+    // Tags of the people in the list (AIRnyc-protected rows show none) and of the open conversation's person.
+    const contactIds = [...new Set([...rows.filter((r) => !r.sensitive).map((r) => r.contactId), selected && !protectedConv ? selected.contactId : null].filter((v): v is string => !!v))];
+    const tagMap = await tagsForMany(tx, "contact", contactIds);
     return {
-      rows: filterConversations(all, view, tab, taggedKeys),
+      rows,
+      allTags: await listTags(tx),
+      rowTags: Object.fromEntries(tagMap) as Record<string, Tag[]>,
       tabCounts: Object.fromEntries(
         CONV_TABS.map((t) => [t, t === "unread" ? scoped.reduce((n, r) => n + (r.key === selected?.key ? 0 : r.unread), 0) : filterConversations(all, view, t, taggedKeys).length]),
       ) as Record<ConvTab, number>,
@@ -905,6 +918,9 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       selected={data.selected}
       thread={data.thread}
       panel={data.panel}
+      tag={tag ?? null}
+      allTags={data.allTags}
+      rowTags={data.rowTags}
       assignee={data.assignee}
       members={data.members}
       me={user.id}

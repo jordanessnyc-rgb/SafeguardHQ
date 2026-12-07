@@ -18,6 +18,8 @@ const LIST_PATHS: Record<TagEntity, string> = { contact: "/contacts", organizati
 function refresh(entity: TagEntity, id: string) {
   revalidatePath(PATHS[entity](id));
   revalidatePath(LIST_PATHS[entity]);
+  // A person's tags also show in Messages (list rows and the client panel).
+  if (entity === "contact") revalidatePath("/inbox");
 }
 
 /** Adds a tag (by name: an existing one is reused, a new one is created) to a contact, company or job. */
