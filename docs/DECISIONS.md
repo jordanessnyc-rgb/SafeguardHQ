@@ -874,3 +874,13 @@ like Messages was dropped the same day: Jordan wanted something more modern.)
   30/90/180 days", "has an open job", "do not contact", and sort. Filters live in the URL so a filtered list can
   be bookmarked or shared. Saved lists, owners/followers and a duplicate finder are later steps.
 - Tested in `tests/db/contact-kind.test.ts` and `tests/db/tags.test.ts`.
+
+## 2026-12-07 — Boards: drag to reorder the board list
+
+- Requested by Andrea (to put Jordan's to-do list at the top). Drag a board by the grip that appears on hover
+  (always shown on touch screens); the keyboard works too (focus the grip, then up/down arrows).
+- **One order for the whole team**, kept in the existing `boards.position` column, so no migration. Staff can
+  reorder (same as renaming a board). A VA's list doesn't include owner-only boards, so their reorder only
+  swaps positions among the boards they can see; owner-only boards keep their slots. A list that doesn't match
+  what the viewer can see (stale page) is refused with "reload and try again". Tested in
+  `tests/db/boards-reorder.test.ts`.

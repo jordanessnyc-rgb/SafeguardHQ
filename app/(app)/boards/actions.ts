@@ -7,7 +7,7 @@ import { z } from "zod";
 import { requireStaff } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
 import { safeAction, type ActionState } from "@/lib/actions";
-import { addColumn, addGroup, addItem, addStatusLabel, addSubitem, COLUMN_TYPES, createBoard, setCell } from "@/lib/boards";
+import { addColumn, addGroup, addItem, addStatusLabel, addSubitem, COLUMN_TYPES, createBoard, reorderBoards, setCell } from "@/lib/boards";
 
 const id = z.uuid();
 const name = (max = 200) => z.string().trim().min(1, "Give it a name.").max(max);
@@ -43,6 +43,12 @@ export async function createBoardAction(_prev: ActionState, form: FormData): Pro
 export async function renameBoardAction(boardId: string, value: string): Promise<R> {
   const user = await requireStaff();
   return run(() => user.db((tx) => tx.update(s.boards).set({ name: name().parse(value), updatedAt: new Date() }).where(eq(s.boards.id, id.parse(boardId)))), boardId);
+}
+
+/** Drag-to-reorder in the board list: `ids` is the list the viewer sees, in its new order. */
+export async function reorderBoardsAction(ids: string[]): Promise<R> {
+  const user = await requireStaff();
+  return run(() => user.db((tx) => reorderBoards(tx, z.array(id).max(500).parse(ids))));
 }
 
 export async function archiveBoardAction(boardId: string) {

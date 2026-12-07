@@ -113,6 +113,30 @@ export async function listBoards(tx: Tx) {
   });
 }
 
+/**
+ * Reorder the boards the viewer can see (the order of the board list, shared by the team). `ids` is the
+ * whole visible list in its new order. The visible boards swap their positions among themselves, so a
+ * VA's reorder leaves the owner-only boards they can't see where they were.
+ */
+export async function reorderBoards(tx: Tx, ids: string[]) {
+  const visible = await tx
+    .select({ id: s.boards.id, position: s.boards.position })
+    .from(s.boards)
+    .where(isNull(s.boards.archivedAt))
+    .orderBy(asc(s.boards.position), asc(s.boards.createdAt));
+  const known = new Set(visible.map((b) => b.id));
+  if (ids.length !== visible.length || new Set(ids).size !== ids.length || ids.some((i) => !known.has(i))) {
+    throw new Error("The board list changed. Reload the page and try again.");
+  }
+  // The slots the visible boards hold now, made strictly increasing (older boards may share position 0).
+  const slots: number[] = [];
+  for (const b of visible) slots.push(slots.length ? Math.max(b.position, slots[slots.length - 1] + 1) : b.position);
+  const was = new Map(visible.map((b) => [b.id, b.position]));
+  for (const [i, id] of ids.entries()) {
+    if (was.get(id) !== slots[i]) await tx.update(s.boards).set({ position: slots[i] }).where(eq(s.boards.id, id));
+  }
+}
+
 export async function createBoard(tx: Tx, input: { name: string; templateKey: string; ownerOnly: boolean }) {
   const t = TEMPLATES.find((x) => x.key === input.templateKey) ?? TEMPLATES[0];
   const [{ pos }] = await tx.select({ pos: max(s.boards.position) }).from(s.boards);
