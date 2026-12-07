@@ -20,6 +20,7 @@ import {
   SquareKanban,
   Tags,
   Users,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 
@@ -44,6 +45,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
     { href: "/boards", label: "Boards", icon: SquareKanban },
     { href: "/board", label: "Team to-dos", icon: LayoutGrid },
     { href: "/tags", label: "Tags", icon: Tags },
+    { href: "/automations", label: "Automations", icon: Workflow },
     { href: "/airnyc", label: "AIRnyc cases", icon: HeartPulse },
     { href: "/bids", label: "Government bids", icon: Gavel },
   ] },
