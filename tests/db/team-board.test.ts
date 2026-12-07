@@ -88,4 +88,14 @@ describe.skipIf(!hasTestDb)("team board", () => {
     expect(columnsBoard(items.filter((i) => i.assignee), staff).map((c) => c.key)).toEqual([andrea.id, jordan.id]);
     await t.db.delete(s.tasks).where(eq(s.tasks.id, later.id));
   });
+
+  it("deleting a to-do (staff, not only owners) removes it from the board", async () => {
+    const [x] = await t.db.insert(s.tasks).values({ title: "Throwaway", assignee: andrea.id, status: "OPEN" }).returning();
+    // Same write as the trash button (deleteBoardItem), as the VA under RLS.
+    const rows = await andrea.as((tx) => tx.update(s.tasks).set({ archivedAt: new Date() }).where(eq(s.tasks.id, x.id)).returning({ id: s.tasks.id }));
+    expect(rows).toHaveLength(1);
+    const { items } = await andrea.as((tx) => loadBoard(tx, { kind: "team" }));
+    expect(items.map((i) => i.id)).not.toContain(x.id);
+    await t.db.delete(s.tasks).where(eq(s.tasks.id, x.id));
+  });
 });

@@ -37,6 +37,19 @@ export async function updateBoardItem(id: string, field: "title" | "notes" | "as
   return {};
 }
 
+/**
+ * Trash button on a to-do: removes it from Team to-dos and every other task list. It's archived rather
+ * than erased (staff can archive; only an owner may hard-delete under RLS), so it can be recovered.
+ */
+export async function deleteBoardItem(id: string): Promise<{ error?: string }> {
+  const user = await requireStaff();
+  const taskId = z.uuid().parse(id);
+  const rows = await user.db((tx) => tx.update(s.tasks).set({ archivedAt: new Date() }).where(eq(s.tasks.id, taskId)).returning({ id: s.tasks.id }));
+  if (!rows.length) return { error: "That item no longer exists." };
+  refresh();
+  return {};
+}
+
 /** "+ Add item" at the bottom of a group. Defaults come from the group (status, person or due date). */
 export async function addBoardItem(input: { title: string; assignee?: string | null; status?: string; dueInDays?: number | null }): Promise<{ error?: string }> {
   const user = await requireStaff();

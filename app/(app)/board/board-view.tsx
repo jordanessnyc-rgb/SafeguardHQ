@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { ChevronDown, Plus } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { BoardGroup, BoardItem, BoardStatus } from "@/lib/tasks/board";
 import { isViolationOutreach, OUTREACH_LABEL } from "@/lib/tasks/outreach";
 import { cn } from "@/lib/utils";
-import { addBoardItem, updateBoardItem } from "./actions";
+import { addBoardItem, deleteBoardItem, updateBoardItem } from "./actions";
 
 const STATUS: Record<BoardStatus, { label: string; cls: string }> = {
   OPEN: { label: "To do", cls: "bg-slate-400 text-white dark:bg-slate-500" },
@@ -16,6 +16,30 @@ const STATUS: Record<BoardStatus, { label: string; cls: string }> = {
   CANCELED: { label: "Not needed", cls: "bg-zinc-300 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200" },
 };
 type Field = "title" | "notes" | "assignee" | "status" | "dueAt";
+
+/** Trash can on a to-do. Asks first, then removes it from the list. */
+function DeleteButton({ item, className }: { item: BoardItem; className?: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <button
+      type="button"
+      disabled={pending}
+      aria-label={`Delete "${item.title}"`}
+      title="Delete"
+      onClick={() => {
+        if (!window.confirm(`Delete this to-do?\n\n"${item.title}"`)) return;
+        start(async () => {
+          const r = await deleteBoardItem(item.id);
+          if (r.error) toast.error(r.error);
+          else toast.success("To-do deleted.");
+        });
+      }}
+      className={cn("shrink-0 rounded p-1 text-muted-foreground/60 hover:bg-destructive/10 hover:text-destructive disabled:opacity-50", className)}
+    >
+      <Trash2 className="size-3.5" />
+    </button>
+  );
+}
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 const ymd = (d: Date | null) => (d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : "");
 
@@ -27,7 +51,8 @@ function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: str
   const done = item.status === "DONE" || item.status === "CANCELED";
   return (
     <div role="row" className="grid grid-cols-[minmax(0,1fr)_9.5rem_8.5rem_8.5rem] items-stretch border-t border-border/60 text-sm max-md:grid-cols-[minmax(0,1fr)_7.5rem] max-md:grid-rows-2">
-      <div role="cell" className="flex min-w-0 flex-col justify-center px-3 py-1.5 max-md:col-span-2">
+      <div role="cell" className="group/row flex min-w-0 flex-col justify-center px-3 py-1.5 max-md:col-span-2">
+        <div className="flex items-center gap-1">
         <input
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -36,6 +61,8 @@ function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: str
           aria-label="Item"
           className={cn("w-full rounded bg-transparent px-1 py-0.5 outline-none hover:bg-muted/60 focus:bg-card focus:ring-1 focus:ring-primary/40", done && "text-muted-foreground line-through")}
         />
+        <DeleteButton item={item} className="md:opacity-0 md:group-hover/row:opacity-100 md:focus-visible:opacity-100" />
+        </div>
         {(item.jobNumber || item.contactName || item.propertyAddress || item.source !== "MANUAL") && (
           <span className="flex flex-wrap items-center gap-x-2 px-1 text-[11px] text-muted-foreground">
             {item.jobId && <Link href={`/jobs/${item.jobId}`} className="font-mono text-primary hover:underline">{item.jobNumber}</Link>}
@@ -92,7 +119,8 @@ function Card({ item, today, onSave }: { item: BoardItem; today: string; onSave:
   const due = ymd(item.dueAt);
   const late = due && due < today;
   return (
-    <li className={cn("rounded-md border bg-card p-2 shadow-xs", late && "border-destructive/40")}>
+    <li className={cn("group/card rounded-md border bg-card p-2 shadow-xs", late && "border-destructive/40")}>
+      <div className="flex items-center gap-1">
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
@@ -101,6 +129,8 @@ function Card({ item, today, onSave }: { item: BoardItem; today: string; onSave:
         aria-label="Item"
         className="w-full rounded bg-transparent px-1 py-0.5 text-sm font-medium outline-none hover:bg-muted/60 focus:ring-1 focus:ring-primary/40"
       />
+      <DeleteButton item={item} className="md:opacity-0 md:group-hover/card:opacity-100 md:focus-visible:opacity-100" />
+      </div>
       {(item.jobNumber || item.contactName || item.propertyAddress) && (
         <span className="flex flex-wrap gap-x-2 px-1 text-[11px] text-muted-foreground">
           {item.jobId && <Link href={`/jobs/${item.jobId}`} className="font-mono text-primary hover:underline">{item.jobNumber}</Link>}

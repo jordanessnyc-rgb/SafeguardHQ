@@ -961,3 +961,10 @@ assigned); picking one shows only that person's to-dos, by due date. "By due dat
 columns, one per person, most urgent first (overdue on top, no date last). Every to-do has a Notes box
 (stored in `tasks.description`, saved on blur). The Violation outreach workspace keeps the time-bucket
 layout. There's no separate priority field yet; "urgency" is the due date.
+
+## 2026-12-07 — Delete button on Team to-dos
+
+Each to-do on Team to-dos / Violation outreach has a trash button (shown on hover on desktop, always on
+phones) with an "Are you sure?" prompt. It archives the task (`archived_at`) instead of a hard delete:
+RLS lets only an owner hard-delete, archiving works for all staff, and every task list already hides
+archived tasks — and it stays recoverable.
