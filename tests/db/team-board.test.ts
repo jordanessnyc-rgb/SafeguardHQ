@@ -58,4 +58,21 @@ describe.skipIf(!hasTestDb)("team board", () => {
     expect(byPerson.find((g) => g.key === jordan.id)?.add).toEqual({ assignee: jordan.id });
     expect(byPerson.find((g) => g.key === "done")?.add).toBeUndefined();
   });
+
+  it("violation-outreach to-dos sit in their own labelled folder at the top", async () => {
+    const { items, staff } = await andrea.as((tx) => loadBoard(tx, {}));
+    const base = items[0];
+    const outreach = { ...base, id: "o1", title: "New violations at 1 MAIN ST: 2 HPD — draft outreach", source: "SYSTEM_RULE", status: "OPEN" as const, assignee: null };
+    const done = { ...outreach, id: "o2", status: "DONE" as const };
+    for (const by of ["status", "person", "due"] as const) {
+      const groups = groupBoard([...items, outreach, done], by, staff, now);
+      expect(groups[0]).toMatchObject({ key: "outreach", title: "Violation outreach" });
+      expect(groups[0].items.map((i) => i.id)).toEqual(["o1"]);
+      expect(groups[0].add).toBeUndefined();
+      expect(groups.slice(1).flatMap((g) => g.items).some((i) => i.id === "o1")).toBe(false);
+      expect(groups.at(-1)?.items.some((i) => i.id === "o2")).toBe(true);
+    }
+    // No outreach to-dos → no empty folder.
+    expect(groupBoard(items, "status", staff, now)[0].key).toBe("todo");
+  });
 });

@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { ChevronDown, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { BoardGroup, BoardItem, BoardStatus } from "@/lib/tasks/board";
+import { isViolationOutreach, OUTREACH_LABEL } from "@/lib/tasks/outreach";
 import { cn } from "@/lib/utils";
 import { addBoardItem, updateBoardItem } from "./actions";
 
@@ -34,11 +35,16 @@ function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: str
           aria-label="Item"
           className={cn("w-full rounded bg-transparent px-1 py-0.5 outline-none hover:bg-muted/60 focus:bg-card focus:ring-1 focus:ring-primary/40", done && "text-muted-foreground line-through")}
         />
-        {(item.jobNumber || item.contactName || item.source !== "MANUAL") && (
-          <span className="flex flex-wrap gap-x-2 px-1 text-[11px] text-muted-foreground">
+        {(item.jobNumber || item.contactName || item.propertyAddress || item.source !== "MANUAL") && (
+          <span className="flex flex-wrap items-center gap-x-2 px-1 text-[11px] text-muted-foreground">
             {item.jobId && <Link href={`/jobs/${item.jobId}`} className="font-mono text-primary hover:underline">{item.jobNumber}</Link>}
             {item.contactId && item.contactName && <Link href={`/contacts/${item.contactId}`} className="hover:underline">{item.contactName}</Link>}
-            {item.source !== "MANUAL" && <span>auto-created</span>}
+            {item.propertyId && item.propertyAddress && <Link href={`/properties/${item.propertyId}`} className="hover:underline">{item.propertyAddress}</Link>}
+            {isViolationOutreach(item) ? (
+              <span className="rounded-full bg-[#bb3354]/10 px-1.5 py-px font-medium text-[#bb3354] dark:bg-[#bb3354]/25 dark:text-[#ff8fa8]">{OUTREACH_LABEL}</span>
+            ) : (
+              item.source !== "MANUAL" && <span>auto-created</span>
+            )}
           </span>
         )}
       </div>
