@@ -1,13 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { BoardGroup, BoardItem, BoardStatus } from "@/lib/tasks/board";
 import { isViolationOutreach, OUTREACH_LABEL } from "@/lib/tasks/outreach";
 import { cn } from "@/lib/utils";
-import { addBoardItem, deleteBoardItem, updateBoardItem } from "./actions";
+import { addBoardItem, addTodoGroup, deleteBoardItem, deleteTodoGroup, renameTodoGroup, updateBoardItem } from "./actions";
 
 const STATUS: Record<BoardStatus, { label: string; cls: string }> = {
   OPEN: { label: "To do", cls: "bg-slate-400 text-white dark:bg-slate-500" },
@@ -15,7 +15,8 @@ const STATUS: Record<BoardStatus, { label: string; cls: string }> = {
   DONE: { label: "Done", cls: "bg-emerald-600 text-white" },
   CANCELED: { label: "Not needed", cls: "bg-zinc-300 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200" },
 };
-type Field = "title" | "notes" | "assignee" | "status" | "dueAt";
+type Field = "title" | "notes" | "assignee" | "status" | "dueAt" | "group";
+type MoveTarget = { id: string; name: string };
 
 /** Trash can on a to-do. Asks first, then removes it from the list. */
 function DeleteButton({ item, className }: { item: BoardItem; className?: string }) {
@@ -43,7 +44,7 @@ function DeleteButton({ item, className }: { item: BoardItem; className?: string
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
 const ymd = (d: Date | null) => (d ? new Date(d).toLocaleDateString("en-CA", { timeZone: "America/New_York" }) : "");
 
-function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: string; name: string }[]; today: string; onSave: (id: string, field: Field, v: string) => void }) {
+function Row({ item, staff, today, onSave, moveTargets }: { item: BoardItem; staff: { id: string; name: string }[]; today: string; onSave: (id: string, field: Field, v: string) => void; moveTargets?: MoveTarget[] }) {
   const [title, setTitle] = useState(item.title);
   const person = staff.find((p) => p.id === item.assignee);
   const due = ymd(item.dueAt);
@@ -63,6 +64,14 @@ function Row({ item, staff, today, onSave }: { item: BoardItem; staff: { id: str
         />
         <DeleteButton item={item} className="md:opacity-0 md:group-hover/row:opacity-100 md:focus-visible:opacity-100" />
         </div>
+        {moveTargets && moveTargets.length > 1 && (
+          <label className="flex items-center gap-1 px-1 text-[11px] text-muted-foreground">
+            Group
+            <select value={item.groupId && moveTargets.some((t) => t.id === item.groupId) ? item.groupId : ""} onChange={(e) => onSave(item.id, "group", e.target.value)} aria-label="Move to group" className="cursor-pointer rounded bg-transparent py-0.5 text-[11px] outline-none hover:bg-muted/60">
+              {moveTargets.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+        )}
         {(item.jobNumber || item.contactName || item.propertyAddress || item.source !== "MANUAL") && (
           <span className="flex flex-wrap items-center gap-x-2 px-1 text-[11px] text-muted-foreground">
             {item.jobId && <Link href={`/jobs/${item.jobId}`} className="font-mono text-primary hover:underline">{item.jobNumber}</Link>}
@@ -187,7 +196,7 @@ function AddRow({ group, color }: { group: BoardGroup; color: string }) {
   const submit = () => {
     if (!title.trim()) return;
     start(async () => {
-      const r = await addBoardItem({ title, status: group.add?.status, assignee: group.add && "assignee" in group.add ? group.add.assignee : undefined, dueInDays: group.add?.dueInDays ?? null });
+      const r = await addBoardItem({ title, status: group.add?.status, assignee: group.add && "assignee" in group.add ? group.add.assignee : undefined, dueInDays: group.add?.dueInDays ?? null, groupId: group.add?.groupId ?? null });
       if (r.error) toast.error(r.error);
       else setTitle("");
     });
@@ -208,7 +217,79 @@ function AddRow({ group, color }: { group: BoardGroup; color: string }) {
   );
 }
 
-export function BoardView({ groups, staff, today }: { groups: BoardGroup[]; staff: { id: string; name: string }[]; today: string }) {
+/** Name of a group someone made: click to rename, trash to delete (its to-dos go back to the main list). */
+function GroupHeader({ g, closed, onToggle }: { g: BoardGroup; closed: boolean; onToggle: () => void }) {
+  const [name, setName] = useState(g.title);
+  const [pending, start] = useTransition();
+  const tg = g.todoGroup!;
+  return (
+    <div className="group/gh mb-1.5 flex items-center gap-2" style={{ color: g.color }}>
+      <button type="button" onClick={onToggle} aria-label={closed ? `Open ${g.title}` : `Close ${g.title}`}>
+        <ChevronDown className={cn("size-4 transition-transform", closed && "-rotate-90")} />
+      </button>
+      <input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onBlur={() => name.trim() !== g.title && start(async () => { const r = await renameTodoGroup(tg.id, name); if (r.error) { toast.error(r.error); setName(g.title); } })}
+        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        aria-label="Group name"
+        className="field-sizing-content min-w-16 rounded bg-transparent px-1 text-base font-semibold outline-none hover:bg-muted/60 focus:bg-card focus:ring-1 focus:ring-primary/40"
+      />
+      <span className="text-xs font-normal text-muted-foreground">{g.items.length} {g.items.length === 1 ? "item" : "items"}</span>
+      <button
+        type="button"
+        disabled={pending}
+        title="Delete group"
+        aria-label={`Delete group ${g.title}`}
+        onClick={() => {
+          if (!window.confirm(`Delete the group "${g.title}"?\n\nIts to-dos are kept and move back to the main list.`)) return;
+          start(async () => {
+            const r = await deleteTodoGroup(tg.id);
+            if (r.error) toast.error(r.error);
+          });
+        }}
+        className="rounded p-1 text-muted-foreground/60 hover:bg-destructive/10 hover:text-destructive md:opacity-0 md:group-hover/gh:opacity-100 md:focus-visible:opacity-100"
+      >
+        <Trash2 className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+/** "+ Add group" under a person's list. */
+function AddGroup({ ownerId }: { ownerId: string }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [pending, start] = useTransition();
+  if (!open)
+    return (
+      <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-1.5 rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+        <Plus className="size-4" /> Add group
+      </button>
+    );
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        start(async () => {
+          const r = await addTodoGroup(ownerId, name);
+          if (r.error) toast.error(r.error);
+          else {
+            setName("");
+            setOpen(false);
+          }
+        });
+      }}
+      className="flex items-center gap-2"
+    >
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setOpen(false)} placeholder="Group name, e.g. Calls to make" aria-label="New group name" disabled={pending} className="w-64 rounded-md border bg-card px-3 py-1.5 text-sm outline-none focus:ring-1 focus:ring-primary/40" />
+      <button type="submit" disabled={pending || !name.trim()} className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50">{pending ? "Adding…" : "Add group"}</button>
+      <button type="button" onClick={() => setOpen(false)} className="text-sm text-muted-foreground hover:text-foreground">Cancel</button>
+    </form>
+  );
+}
+
+export function BoardView({ groups, staff, today, groupOwner }: { groups: BoardGroup[]; staff: { id: string; name: string }[]; today: string; /** Set on one person's list: enables "+ Add group" and moving to-dos between groups. */ groupOwner?: string }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({ done: true });
   const [, start] = useTransition();
   const save = (id: string, field: Field, v: string) =>
@@ -216,17 +297,27 @@ export function BoardView({ groups, staff, today }: { groups: BoardGroup[]; staf
       const r = await updateBoardItem(id, field, v);
       if (r.error) toast.error(r.error);
     });
+  const moveTargets: MoveTarget[] | undefined = groupOwner
+    ? groups.filter((g) => g.key === "main" || g.todoGroup).map((g) => ({ id: g.todoGroup?.id ?? "", name: g.title }))
+    : undefined;
   return (
     <div className="space-y-6">
       {groups.map((g) => {
         const isClosed = closed[g.key];
+        const toggle = () => setClosed((c) => ({ ...c, [g.key]: !c[g.key] }));
         return (
-          <section key={g.key} aria-label={g.title}>
-            <button type="button" onClick={() => setClosed((c) => ({ ...c, [g.key]: !c[g.key] }))} className="mb-1.5 flex items-center gap-2 text-left" style={{ color: g.color }}>
-              <ChevronDown className={cn("size-4 transition-transform", isClosed && "-rotate-90")} />
-              <span className="text-base font-semibold">{g.title}</span>
-              <span className="text-xs font-normal text-muted-foreground">{g.items.length} {g.items.length === 1 ? "item" : "items"}</span>
-            </button>
+          <Fragment key={g.key}>
+          {groupOwner && g.key === "done" && <AddGroup ownerId={groupOwner} />}
+          <section aria-label={g.title}>
+            {g.todoGroup ? (
+              <GroupHeader key={g.title} g={g} closed={!!isClosed} onToggle={toggle} />
+            ) : (
+              <button type="button" onClick={toggle} className="mb-1.5 flex items-center gap-2 text-left" style={{ color: g.color }}>
+                <ChevronDown className={cn("size-4 transition-transform", isClosed && "-rotate-90")} />
+                <span className="text-base font-semibold">{g.title}</span>
+                <span className="text-xs font-normal text-muted-foreground">{g.items.length} {g.items.length === 1 ? "item" : "items"}</span>
+              </button>
+            )}
             {!isClosed && (
               <div role="table" className="overflow-hidden rounded-lg border border-border/70 bg-card" style={{ boxShadow: `inset 4px 0 0 ${g.color}` }}>
                 <div role="row" className="grid grid-cols-[minmax(0,1fr)_9.5rem_8.5rem_8.5rem] text-xs font-medium text-muted-foreground max-md:hidden">
@@ -236,12 +327,13 @@ export function BoardView({ groups, staff, today }: { groups: BoardGroup[]; staf
                   <div role="columnheader" className="border-l border-border/60 px-2 py-1.5 text-center">Due date</div>
                 </div>
                 <div style={{ boxShadow: `inset 4px 0 0 ${g.color}` }}>
-                  {g.items.map((it) => <Row key={`${it.id}-${it.title}`} item={it} staff={staff} today={today} onSave={save} />)}
+                  {g.items.map((it) => <Row key={`${it.id}-${it.title}`} item={it} staff={staff} today={today} onSave={save} moveTargets={g.key === "done" ? undefined : moveTargets} />)}
                 </div>
                 {g.add && <AddRow group={g} color={g.color} />}
               </div>
             )}
           </section>
+          </Fragment>
         );
       })}
     </div>

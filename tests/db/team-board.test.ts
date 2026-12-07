@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import * as s from "@/db/schema";
-import { columnsBoard, dueGroup, groupBoard, loadBoard } from "@/lib/tasks/board";
+import { columnsBoard, dueGroup, groupBoard, loadBoard, personBoard } from "@/lib/tasks/board";
 import { createUser, hasTestDb, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
 
 describe("dueGroup", () => {
@@ -97,5 +97,27 @@ describe.skipIf(!hasTestDb)("team board", () => {
     const { items } = await andrea.as((tx) => loadBoard(tx, { kind: "team" }));
     expect(items.map((i) => i.id)).not.toContain(x.id);
     await t.db.delete(s.tasks).where(eq(s.tasks.id, x.id));
+  });
+
+  it("one person's list: main list, their own groups (no date buckets), then Done; deleting a group keeps its to-dos", async () => {
+    // A VA can make a group on Jordan's list and file a to-do in it (RLS: staff).
+    const [g] = await andrea.as((tx) => tx.insert(s.todoGroups).values({ ownerId: jordan.id, name: "Calls to make" }).returning());
+    await andrea.as((tx) => tx.insert(s.todoGroups).values({ ownerId: andrea.id, name: "Andrea only" }));
+    const [x] = await t.db.insert(s.tasks).values({ title: "Call the super", assignee: jordan.id, status: "OPEN", todoGroupId: g.id }).returning();
+    const { items, todoGroups } = await andrea.as((tx) => loadBoard(tx, { kind: "team" }));
+    const jordans = items.filter((i) => i.assignee === jordan.id);
+    const board = personBoard(jordans, todoGroups, jordan.id);
+    expect(board.map((b) => [b.key === g.id ? "calls" : b.key, b.title, b.items.map((i) => i.title)])).toEqual([
+      ["main", "To-dos", ["Draft mold report"]],
+      ["calls", "Calls to make", ["Call the super"]],
+      ["done", "Done (last 14 days)", []],
+    ]);
+    expect(board[1].add).toEqual({ assignee: jordan.id, groupId: g.id });
+    // Delete the group: the to-do stays and falls back to the main list.
+    await andrea.as((tx) => tx.delete(s.todoGroups).where(eq(s.todoGroups.id, g.id)));
+    const [after] = await t.db.select().from(s.tasks).where(eq(s.tasks.id, x.id));
+    expect(after.todoGroupId).toBeNull();
+    await t.db.delete(s.tasks).where(eq(s.tasks.id, x.id));
+    await t.db.delete(s.todoGroups);
   });
 });

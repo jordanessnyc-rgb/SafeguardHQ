@@ -968,3 +968,11 @@ Each to-do on Team to-dos / Violation outreach has a trash button (shown on hove
 phones) with an "Are you sure?" prompt. It archives the task (`archived_at`) instead of a hard delete:
 RLS lets only an owner hard-delete, archiving works for all staff, and every task list already hides
 archived tasks — and it stays recoverable.
+
+## 2026-12-07 — Team to-dos: a person's own groups instead of date buckets
+
+At the team's request, Team to-dos → By person → (a name) no longer splits into Overdue / Today / This
+week / Later / No due date. It shows that person's main list ("To-dos", most urgent first), then any
+groups added with "+ Add group" (like Boards: rename in place, delete with the trash — its to-dos go back
+to the main list), then Done. New table `todo_groups` (owner = profile) and `tasks.todo_group_id`
+(on delete set null); RLS: staff can manage any group (0050), same as the to-dos themselves.
