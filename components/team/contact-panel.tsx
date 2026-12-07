@@ -9,6 +9,9 @@ import { formatPhone } from "@/lib/phone";
 import type { ContactPanelData } from "@/lib/team/contact-panel";
 import type { Member } from "@/lib/team/mentions";
 import { cn } from "@/lib/utils";
+import { TagEditor } from "@/components/tag-editor";
+import type { Tag } from "@/lib/tag-style";
+import { addTagAction, removeTagAction } from "@/app/(app)/tags/actions";
 
 function Section({ icon, title, count, children, empty }: { icon: ReactNode; title: string; count?: number; children: ReactNode; empty: string }) {
   return (
@@ -33,7 +36,7 @@ function Fact({ k, children }: { k: string; children: ReactNode }) {
 }
 
 /** Right-hand panel in Messages: the lead/client behind the open message. */
-export function ContactPanel({ data, members, me, now }: { data: ContactPanelData; members: Member[]; me: string; now: Date }) {
+export function ContactPanel({ data, members, me, now, tags, allTags }: { data: ContactPanelData; members: Member[]; me: string; now: Date; tags?: Tag[]; allTags?: Tag[] }) {
   if (!data) return null;
   const { contact: c, tasks, notes, appointments, documents, jobNumber } = data;
   const name = (id: string | null) => members.find((m) => m.id === id)?.name ?? "Someone";
@@ -52,6 +55,11 @@ export function ContactPanel({ data, members, me, now }: { data: ContactPanelDat
             {c.title && c.orgName ? " · " : ""}
             {c.orgName && c.orgId ? <Link href={`/organizations/${c.orgId}`} className="hover:underline">{c.orgName}</Link> : null}
           </p>
+        )}
+        {tags && allTags && (
+          <div className="pt-1">
+            <TagEditor tags={tags} allTags={allTags} add={addTagAction.bind(null, "contact", c.id)} remove={removeTagAction.bind(null, "contact", c.id)} />
+          </div>
         )}
       </div>
 

@@ -884,3 +884,11 @@ like Messages was dropped the same day: Jordan wanted something more modern.)
   swaps positions among the boards they can see; owner-only boards keep their slots. A list that doesn't match
   what the viewer can see (stale page) is refused with "reload and try again". Tested in
   `tests/db/boards-reorder.test.ts`.
+
+## 2026-12-07 — Tags in Messages
+
+Messages reuses the person (contact) tags instead of adding separate conversation tags, so a tag set
+in Messages shows on the contact page and vice versa. The client panel beside a conversation gets the
+same tag editor as the contact page; conversation rows show the person's tags; a "Tag" picker filters
+the list (`?tag=`) to people carrying that tag. AIRnyc-protected conversations show no tags and no
+editor, matching the panel, which is already hidden for them. Tag changes now also revalidate `/inbox`.

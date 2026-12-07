@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, AtSign, ChevronDown, Clock3, CornerUpLeft, EyeOff, Inbox, Lock, Mail, MailOpen, MessageSquare, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Star, UserRound, UserRoundX } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, AtSign, ChevronDown, Tags, Clock3, CornerUpLeft, EyeOff, Inbox, Lock, Mail, MailOpen, MessageSquare, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Star, UserRound, UserRoundX } from "lucide-react";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyThreadArt, Waveform } from "@/components/inbox/art";
@@ -14,6 +14,8 @@ import type { ConversationRow, ConvTab, ThreadItem } from "@/lib/team/conversati
 import type { InboxView } from "@/lib/team/inbox";
 import type { Member } from "@/lib/team/mentions";
 import { cn } from "@/lib/utils";
+import { TagChip, TagRow } from "@/components/tag-chip";
+import type { Tag } from "@/lib/tag-style";
 import { AssignForm } from "./assign-form";
 import { ConversationComposer, SelectAll, type Channel } from "./conversations-client";
 import type { MsgChannel } from "@/lib/inbox/channel";
@@ -100,6 +102,10 @@ export type ConversationsViewProps = {
   selected: ConversationRow | null;
   thread: ThreadItem[];
   panel: ContactPanelData | null;
+  /** The "?tag=" filter (a tag id), every tag for the picker, and each listed person's tags by contact id. */
+  tag: string | null;
+  allTags: Tag[];
+  rowTags: Record<string, Tag[]>;
   assignee: string;
   members: Member[];
   me: string;
@@ -113,7 +119,7 @@ export type ConversationsViewProps = {
 /** Messages as conversations: list (left), chat thread (middle), client panel (right). */
 export function ConversationsView(p: ConversationsViewProps) {
   const { rows, view, tab, q, selected, thread, members, me, now } = p;
-  const href = (o: { view?: InboxView; tab?: ConvTab; c?: string | null }) => {
+  const href = (o: { view?: InboxView; tab?: ConvTab; c?: string | null; tag?: string | null }) => {
     const sp = new URLSearchParams();
     if (p.channel === "phone") sp.set("ch", "phone");
     const v = o.view ?? view;
@@ -121,10 +127,13 @@ export function ConversationsView(p: ConversationsViewProps) {
     if (v !== "team") sp.set("view", v);
     if (t !== "all") sp.set("tab", t);
     if (q) sp.set("q", q);
+    const tg = o.tag === undefined ? p.tag : o.tag;
+    if (tg) sp.set("tag", tg);
     const c = o.c === undefined ? selected?.key : o.c;
     if (c) sp.set("c", c);
     return sp.size ? `/inbox?${sp}` : "/inbox";
   };
+  const activeTag = p.allTags.find((t) => t.id === p.tag) ?? null;
   const memberName = (id: string | null) => members.find((m) => m.id === id)?.name ?? "Someone";
   const name = selected ? rowName(selected) : "";
   const messages = thread.flatMap((i) => (i.kind === "message" ? [i.a] : []));
@@ -167,12 +176,31 @@ export function ConversationsView(p: ConversationsViewProps) {
                   ))}
                 </div>
               </details>
-              <span className="text-xs text-muted-foreground tabular-nums">{rows.length} {rows.length === 1 ? "conversation" : "conversations"}</span>
+              <span className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground tabular-nums">{rows.length} {rows.length === 1 ? "conversation" : "conversations"}</span>
+                {p.allTags.length > 0 && (
+                  <details key={p.tag ?? "any"} className="group relative">
+                    <summary aria-label="Filter by tag" title="Filter by tag" className={cn("flex h-7 cursor-pointer list-none items-center gap-1 rounded-full border px-2 text-xs font-medium", activeTag ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:text-foreground")}>
+                      <Tags aria-hidden className="size-3.5" />
+                      <span className="max-w-24 truncate">{activeTag ? activeTag.name : "Tag"}</span>
+                    </summary>
+                    <div className="absolute top-8 right-0 z-20 max-h-72 w-52 overflow-y-auto rounded-xl bg-popover p-1 shadow-pop ring-1 ring-black/[0.08] dark:ring-white/10">
+                      <Link href={href({ tag: null, c: null })} className={cn("block rounded-lg px-2.5 py-1.5 text-sm hover:bg-muted", !activeTag && "font-semibold text-primary")}>Any tag</Link>
+                      {p.allTags.map((t) => (
+                        <Link key={t.id} href={href({ tag: t.id, c: null })} className={cn("flex rounded-lg px-2 py-1 hover:bg-muted", t.id === p.tag && "bg-muted")}>
+                          <TagChip tag={t} />
+                        </Link>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </span>
             </div>
             <form role="search" className="relative">
               {p.channel === "phone" && <input type="hidden" name="ch" value="phone" />}
               {view !== "team" && <input type="hidden" name="view" value={view} />}
               {tab !== "all" && <input type="hidden" name="tab" value={tab} />}
+              {p.tag && <input type="hidden" name="tag" value={p.tag} />}
               <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <input name="q" type="search" defaultValue={q} placeholder={p.channel === "phone" ? "Search names, numbers or texts" : "Search names, addresses or emails"} aria-label="Search conversations" className="h-9 w-full rounded-full border bg-card pr-3 pl-9 text-sm shadow-xs outline-none focus:border-primary/50 focus:ring-3 focus:ring-primary/10" />
             </form>
@@ -225,6 +253,7 @@ export function ConversationsView(p: ConversationsViewProps) {
                             </span>
                           </span>
                           {r.owner && <span className="mt-1 inline-block max-w-full truncate rounded-full bg-muted px-1.5 text-[10px] leading-4 font-medium text-muted-foreground">{r.owner === me ? "Yours" : memberName(r.owner)}</span>}
+                          {r.contactId && !r.sensitive && <TagRow tags={p.rowTags[r.contactId]} className="mt-1 [&>span]:h-5 [&>span]:text-[10px]" />}
                         </span>
                       </Link>
                       <span className="flex shrink-0 flex-col items-end gap-1.5">
@@ -404,7 +433,7 @@ export function ConversationsView(p: ConversationsViewProps) {
             {protectedConv ? (
               <p className="text-xs text-muted-foreground">AIRnyc member details stay in the AIRnyc case.</p>
             ) : p.panel ? (
-              <ContactPanel data={p.panel} members={members} me={me} now={now} />
+              <ContactPanel data={p.panel} members={members} me={me} now={now} tags={p.rowTags[p.panel.contact.id] ?? []} allTags={p.allTags} />
             ) : (
               <UnknownSenderPanel name={null} email={emailTo} phone={phone} />
             )}
