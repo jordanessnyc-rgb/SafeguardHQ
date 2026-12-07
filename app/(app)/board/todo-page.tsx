@@ -2,9 +2,9 @@ import Link from "next/link";
 import { FEATURES } from "@/lib/features";
 import { PageHeader } from "@/components/page-header";
 import { requireStaff } from "@/lib/auth/session";
-import { GROUP_BY, groupBoard, loadBoard, type BoardKind, type GroupBy } from "@/lib/tasks/board";
+import { columnsBoard, GROUP_BY, groupBoard, loadBoard, type BoardKind, type GroupBy } from "@/lib/tasks/board";
 import { cn } from "@/lib/utils";
-import { BoardView } from "./board-view";
+import { BoardView, ColumnsView } from "./board-view";
 
 const GROUP_LABEL: Record<GroupBy, string> = { status: "Status", person: "Person", due: "Due date" };
 
@@ -12,6 +12,10 @@ const GROUP_LABEL: Record<GroupBy, string> = { status: "Status", person: "Person
  * A Monday-style to-do workspace (tasks grouped by status, person or due date). Team to-dos shows
  * everything except violation outreach; Violation outreach shows only those (and has no "+ Add item",
  * since a hand-added item wouldn't belong there).
+ *
+ * Team to-dos only: "By person" shows a button per person — pick one to see just their to-dos (by due
+ * date), or "Everyone" for all of them grouped by person. "By due date" is one column per person, most
+ * urgent first.
  */
 export async function TodoBoardPage({ kind, path, title, description, searchParams }: {
   kind: BoardKind;
@@ -26,16 +30,29 @@ export async function TodoBoardPage({ kind, path, title, description, searchPara
   const mine = sp.who === "me";
   const now = new Date();
   const { items, staff } = await user.db((tx) => loadBoard(tx, { mine: mine ? user.id : undefined, kind }));
-  let groups = groupBoard(items, by, mine ? staff.filter((p) => p.id === user.id) : staff, now);
+  const people = mine ? staff.filter((p) => p.id === user.id) : staff;
+  const personParam = typeof sp.person === "string" ? sp.person : undefined;
+  const person = kind === "team" && by === "person" && !mine ? (personParam === "nobody" ? "nobody" : staff.find((p) => p.id === personParam)?.id) : undefined;
+  const columns = kind === "team" && by === "due";
+  let groups = columns
+    ? columnsBoard(items, people)
+    : person
+      ? groupBoard(items.filter((i) => (person === "nobody" ? !i.assignee || !staff.some((p) => p.id === i.assignee) : i.assignee === person)), "due", people, now).map((g) =>
+          g.add ? { ...g, add: { ...g.add, assignee: person === "nobody" ? null : person } } : g,
+        )
+      : groupBoard(items, by, people, now);
   if (kind === "outreach") groups = groups.map(({ add: _add, ...g }) => g);
-  const href = (o: { by?: GroupBy; who?: "me" | "all" }) => {
+  const href = (o: { by?: GroupBy; who?: "me" | "all"; person?: string | null }) => {
     const p = new URLSearchParams();
     const b = o.by ?? by;
     const w = o.who ?? (mine ? "me" : "all");
     if (b !== (kind === "outreach" ? "due" : "status")) p.set("by", b);
     if (w === "me") p.set("who", "me");
+    const per = o.person === undefined ? (o.by && o.by !== by ? undefined : person) : o.person;
+    if (b === "person" && per) p.set("person", per);
     return p.size ? `${path}?${p}` : path;
   };
+  const today = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const open = items.filter((i) => i.status === "OPEN" || i.status === "IN_PROGRESS").length;
 
   return (
@@ -55,7 +72,23 @@ export async function TodoBoardPage({ kind, path, title, description, searchPara
         </nav>
         {kind === "team" && FEATURES.allTasksPage && <Link href="/tasks" className="ml-auto text-xs text-muted-foreground underline hover:text-foreground">Classic task list</Link>}
       </div>
-      <BoardView key={`${by}-${mine}`} groups={groups} staff={staff} today={now.toLocaleDateString("en-CA", { timeZone: "America/New_York" })} />
+      {kind === "team" && by === "person" && !mine && (
+        <nav aria-label="Whose to-dos" className="mb-5 flex flex-wrap gap-2">
+          {[{ id: null as string | null, name: "Everyone" }, ...staff, { id: "nobody", name: "Not assigned" }].map((p) => {
+            const on = (person ?? null) === p.id;
+            return (
+              <Link key={p.id ?? "all"} href={href({ person: p.id })} aria-current={on ? "page" : undefined} className={cn("rounded-full border px-3 py-1 text-sm transition-colors", on ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted")}>
+                {p.name}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
+      {columns ? (
+        <ColumnsView key={`cols-${mine}`} groups={groups} today={today} />
+      ) : (
+        <BoardView key={`${by}-${mine}-${person ?? ""}`} groups={groups} staff={staff} today={today} />
+      )}
     </>
   );
 }

@@ -17,7 +17,7 @@ function refresh() {
 }
 
 /** One field changed in a row of the board (saved as soon as it changes). */
-export async function updateBoardItem(id: string, field: "title" | "assignee" | "status" | "dueAt", value: string): Promise<{ error?: string }> {
+export async function updateBoardItem(id: string, field: "title" | "notes" | "assignee" | "status" | "dueAt", value: string): Promise<{ error?: string }> {
   const user = await requireStaff();
   const taskId = z.uuid().parse(id);
   let set: Partial<typeof s.tasks.$inferInsert>;
@@ -25,7 +25,8 @@ export async function updateBoardItem(id: string, field: "title" | "assignee" | 
     const t = value.trim();
     if (!t) return { error: "An item needs a name." };
     set = { title: t.slice(0, 300) };
-  } else if (field === "assignee") set = { assignee: value ? z.uuid().parse(value) : null };
+  } else if (field === "notes") set = { description: value.trim().slice(0, 5000) || null };
+  else if (field === "assignee") set = { assignee: value ? z.uuid().parse(value) : null };
   else if (field === "status") {
     const st = status.parse(value);
     set = { status: st, completedAt: st === "DONE" ? new Date() : null };

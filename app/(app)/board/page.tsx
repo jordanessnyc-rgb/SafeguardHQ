@@ -9,7 +9,7 @@ export default function BoardPage({ searchParams }: PageProps<"/board">) {
       kind="team"
       path="/board"
       title="Team to-dos"
-      description={(open) => `The team's to-do list. Add an item at the bottom of any group, pick who does it, and change status or due date right in the row: changes save by themselves. ${open} open.`}
+      description={(open) => `The team's to-do list. Add an item at the bottom of any group, pick who does it, add notes, and change status or due date right in the row: changes save by themselves. ${open} open.`}
       searchParams={searchParams}
     />
   );

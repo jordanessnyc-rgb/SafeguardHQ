@@ -953,3 +953,11 @@ request they now have their own page, Workspaces → Violation outreach (same ta
 by due date by default, no "+ Add item"), and no longer appear on Team to-dos. Each row shows a
 "Violation outreach" label and a link to the property. Matched on source SYSTEM_RULE + the title suffix
 (lib/tasks/outreach.ts), so no schema change.
+
+## 2026-12-07 — Team to-dos: person buttons, columns, notes
+
+At the team's request: "By person" shows a button per staff member (Everyone / each person / Not
+assigned); picking one shows only that person's to-dos, by due date. "By due date" is now side-by-side
+columns, one per person, most urgent first (overdue on top, no date last). Every to-do has a Notes box
+(stored in `tasks.description`, saved on blur). The Violation outreach workspace keeps the time-bucket
+layout. There's no separate priority field yet; "urgency" is the due date.

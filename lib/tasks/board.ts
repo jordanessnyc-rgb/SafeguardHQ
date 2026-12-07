@@ -18,6 +18,7 @@ export const DONE_DAYS = 14;
 export type BoardItem = {
   id: string;
   title: string;
+  notes: string | null;
   status: BoardStatus;
   dueAt: Date | null;
   assignee: string | null;
@@ -61,6 +62,7 @@ export async function loadBoard(tx: Tx, opts: { mine?: string; kind?: BoardKind 
   const items: BoardItem[] = rows.map(({ t, jobNumber, first, last, address }) => ({
     id: t.id,
     title: t.title,
+    notes: t.description,
     status: t.status as BoardStatus,
     dueAt: t.dueAt,
     assignee: t.assignee,
@@ -89,6 +91,8 @@ export function dueGroup(dueAt: Date | null, now: Date): "overdue" | "today" | "
   return d <= nyDay(new Date(now.getTime() + 7 * 86_400_000)) ? "week" : "later";
 }
 
+const PERSON_COLORS = ["#579bfc", "#a25ddc", "#e2445c", "#00c875", "#fdab3d", "#66ccff"];
+
 export type BoardGroup = { key: string; title: string; color: string; items: BoardItem[]; add?: { status?: BoardStatus; assignee?: string | null; dueInDays?: number } };
 
 /** Splits the items into Monday-style groups. Finished items always sit in their own last group. */
@@ -103,7 +107,7 @@ export function groupBoard(items: BoardItem[], by: GroupBy, staff: { id: string;
       done,
     ];
   if (by === "person") {
-    const groups: BoardGroup[] = staff.map((p, k) => ({ key: p.id, title: p.name, color: ["#579bfc", "#a25ddc", "#e2445c", "#00c875", "#fdab3d", "#66ccff"][k % 6], items: open.filter((i) => i.assignee === p.id), add: { assignee: p.id } }));
+    const groups: BoardGroup[] = staff.map((p, k) => ({ key: p.id, title: p.name, color: PERSON_COLORS[k % PERSON_COLORS.length], items: open.filter((i) => i.assignee === p.id), add: { assignee: p.id } }));
     const nobody = open.filter((i) => !i.assignee || !staff.some((p) => p.id === i.assignee));
     return [...groups, { key: "nobody", title: "Not assigned", color: "#7c8798", items: nobody, add: { assignee: null } }, done];
   }
@@ -116,4 +120,19 @@ export function groupBoard(items: BoardItem[], by: GroupBy, staff: { id: string;
     { key: "none", title: "No due date", color: "#7c8798", items: by_("none"), add: {} },
     done,
   ];
+}
+
+/** Most urgent first: earliest due date first (overdue on top), no due date last, then newest. */
+export const byUrgency = (a: BoardItem, b: BoardItem) =>
+  (a.dueAt ? a.dueAt.getTime() : Infinity) - (b.dueAt ? b.dueAt.getTime() : Infinity) || b.createdAt.getTime() - a.createdAt.getTime();
+
+/**
+ * Team to-dos "By due date": one column per person (plus "Not assigned" when there are any), each
+ * listing that person's open to-dos from most urgent to least. Finished items aren't shown here.
+ */
+export function columnsBoard(items: BoardItem[], staff: { id: string; name: string }[]): BoardGroup[] {
+  const open = items.filter((i) => i.status === "OPEN" || i.status === "IN_PROGRESS").sort(byUrgency);
+  const cols: BoardGroup[] = staff.map((p, k) => ({ key: p.id, title: p.name, color: PERSON_COLORS[k % PERSON_COLORS.length], items: open.filter((i) => i.assignee === p.id), add: { assignee: p.id } }));
+  const nobody = open.filter((i) => !i.assignee || !staff.some((p) => p.id === i.assignee));
+  return nobody.length ? [...cols, { key: "nobody", title: "Not assigned", color: "#7c8798", items: nobody, add: { assignee: null } }] : cols;
 }

@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import * as s from "@/db/schema";
-import { dueGroup, groupBoard, loadBoard } from "@/lib/tasks/board";
+import { columnsBoard, dueGroup, groupBoard, loadBoard } from "@/lib/tasks/board";
 import { createUser, hasTestDb, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
 
 describe("dueGroup", () => {
@@ -70,5 +70,22 @@ describe.skipIf(!hasTestDb)("team board", () => {
     expect(outreach.items.map((i) => i.id)).toEqual([o.id]);
     await t.db.delete(s.tasks).where(eq(s.tasks.id, o.id));
     await t.db.delete(s.tasks).where(eq(s.tasks.id, m.id));
+  });
+
+  it("By due date: one column per person, most urgent first; notes come through", async () => {
+    const day = 86_400_000;
+    const [later] = await t.db.insert(s.tasks).values({ title: "Andrea later", assignee: andrea.id, status: "OPEN", dueAt: new Date(now.getTime() + 9 * day), description: "bring ladder" }).returning();
+    const { items, staff } = await andrea.as((tx) => loadBoard(tx, { kind: "team" }));
+    const cols = columnsBoard(items, staff);
+    expect(cols.map((c) => [c.key, c.items.map((i) => i.title)])).toEqual([
+      [andrea.id, ["Call Acme back", "Andrea later"]],
+      [jordan.id, ["Draft mold report"]],
+      ["nobody", ["Order lab supplies"]],
+    ]);
+    expect(cols[0].add).toEqual({ assignee: andrea.id });
+    expect(cols[0].items[1].notes).toBe("bring ladder");
+    // No "Not assigned" column when everything has an owner.
+    expect(columnsBoard(items.filter((i) => i.assignee), staff).map((c) => c.key)).toEqual([andrea.id, jordan.id]);
+    await t.db.delete(s.tasks).where(eq(s.tasks.id, later.id));
   });
 });
