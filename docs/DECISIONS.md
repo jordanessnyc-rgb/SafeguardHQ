@@ -906,3 +906,10 @@ accepting updates the same job. Angi's email layout isn't documented, so parsing
 when present and falls back to the link alone. Nothing is sent to the customer, and accepting the
 lead (which can cost a fee) stays a person's decision in Angi. "New lead" rather than "Lead", so it
 isn't confused with lead (paint) work.
+
+## 2026-12-07 — Tags page (Workspaces → Tags)
+
+A read-and-browse page for tags at `/tags`, in the sidebar under Workspaces: every tag as a card with
+how many people, companies and jobs carry it, and, for the picked tag (`?tag=`), those records in one
+place (100 per section, with a link to the full filtered list). Editing tags stays in Settings → Tags
+("Manage tags"). Jobs show number, title/service, stage, client and address only — no prices.
