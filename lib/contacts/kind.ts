@@ -27,7 +27,7 @@ export function autoKindSql(): SQL<ContactKind> {
     when exists (select 1 from jobs j where j.client_contact_id = ${id} and j.archived_at is null and j.stage in ${WON} and greatest(j.created_at, coalesce(j.delivered_at, j.created_at), j.stage_entered_at) > now() - interval '365 days') then 'CLIENT'
     when exists (select 1 from jobs j where j.client_contact_id = ${id} and j.archived_at is null and j.stage in ${WON}) then 'PAST_CLIENT'
     when exists (select 1 from jobs j where j.client_contact_id = ${id} and j.archived_at is null and j.stage in ${OPEN_LEAD}) then 'LEAD'
-    when ${col(s.contacts.source)} in ('WEB_FORM','QUO','EMAIL','MAILER_CAMPAIGN','REFERRAL') then 'LEAD'
+    when ${col(s.contacts.source)} in ('WEB_FORM','QUO','EMAIL','MAILER_CAMPAIGN','REFERRAL','ANGI') then 'LEAD'
     else 'OTHER' end)`;
 }
 

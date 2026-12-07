@@ -13,6 +13,7 @@ import { simpleParser, type ParsedMail } from "mailparser";
 import { schema as s, type Db, type Tx } from "@/lib/db";
 import { findContactByEmail } from "@/lib/comms/contacts";
 import { AIRNYC_CASE_ID_RE, sealContent } from "@/lib/comms/sensitive";
+import { applyAngiLead, isAngiLead, type AngiOutcome } from "./angi";
 import { applyEmslResults, isEmslReportFile, isLikelyEmsl } from "./emsl";
 import { emailHeaders, emailHtml, emailMeta } from "./meta";
 import { JOB_NUMBER_RE } from "./patterns";
@@ -35,6 +36,7 @@ export type IngestResult = {
   airnycCaseId?: string | null;
   sensitive?: boolean;
   emsl?: { matchedSamples: number; jobIds: string[] };
+  angi?: AngiOutcome;
 };
 
 export const OWN_DOMAINS = ["ess-nyc.com", "gasproinspectors.com"];
@@ -215,5 +217,11 @@ export async function ingestEmail(
     sensitive,
   };
   if (emsl) result.emsl = await applyEmslResults(conn, { text: haystack, attachments: stored, activityId: activity.id });
+  // Angi job requests become a tagged Lead job + task (lib/mail/angi.ts).
+  if (!outbound && !sensitive && isAngiLead(from, subject)) {
+    result.angi = await applyAngiLead(conn, { activityId: activity.id, subject, text, html: typeof m.html === "string" ? m.html : "", now: opts.now });
+    result.jobId = result.angi.jobId;
+    result.contactId = result.contactId ?? result.angi.contactId;
+  }
   return result;
 }

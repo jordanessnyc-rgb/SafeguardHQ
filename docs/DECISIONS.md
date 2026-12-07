@@ -892,3 +892,17 @@ in Messages shows on the contact page and vice versa. The client panel beside a 
 same tag editor as the contact page; conversation rows show the person's tags; a "Tag" picker filters
 the list (`?tag=`) to people carrying that tag. AIRnyc-protected conversations show no tags and no
 editor, matching the panel, which is already hidden for them. Tag changes now also revalidate `/inbox`.
+
+## 2026-12-07 — Angi leads from email
+
+Angi sends a "Job Request from an Angi customer" email per opportunity. The IMAP ingest now recognizes
+those (sender on angi.com / angieslist.com / homeadvisor.com and a job-request subject; invoices and
+other Angi mail are ignored) and `lib/mail/angi.ts` turns each into a Lead-stage job with source
+`ANGI` (new `contact_source` value, migration 0044), the person as a contact when the email names
+them (matched by email/phone first), the tags "New lead" and "Angi" on job and person, and a task due
+in an hour to respond on Angi before the request expires. Angi's id for the opportunity (`sroid` in
+the link) is kept in the job notes, so the "expires soon" reminder or the details email after
+accepting updates the same job. Angi's email layout isn't documented, so parsing reads labelled lines
+when present and falls back to the link alone. Nothing is sent to the customer, and accepting the
+lead (which can cost a fee) stays a person's decision in Angi. "New lead" rather than "Lead", so it
+isn't confused with lead (paint) work.

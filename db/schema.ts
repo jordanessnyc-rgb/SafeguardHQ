@@ -71,6 +71,7 @@ export const contactSourceEnum = pgEnum("contact_source", [
   "REFERRAL",
   "BID",
   "MANUAL",
+  "ANGI",
 ]);
 
 export const preferredChannelEnum = pgEnum("preferred_channel", ["PHONE", "SMS", "EMAIL"]);
