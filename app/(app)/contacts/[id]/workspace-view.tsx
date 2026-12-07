@@ -187,7 +187,7 @@ export function ContactWorkspaceView({
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {tab === "fields" && (
               <ActionForm action={updateContact.bind(null, id)} className="space-y-4 [&_.grid]:grid-cols-1 [&_.sm\:col-span-2]:col-span-1">
-                <ContactFields contact={c} orgs={orgs} />
+                <ContactFields contact={c} orgs={orgs} properties={properties} />
                 <SubmitButton size="sm" className="w-full">Save changes</SubmitButton>
               </ActionForm>
             )}
