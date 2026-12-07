@@ -5,7 +5,10 @@
  */
 import { and, asc, count, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
-import { schema as s, type Tx } from "@/lib/db";
+import { schema as s, type Db, type Tx } from "@/lib/db";
+
+/** Writes also run on the worker's privileged connection (automations), not only in a user transaction. */
+type Conn = Db | Tx;
 import { col } from "@/lib/db/sql";
 import { isTagColor, type Tag, type TagColor } from "@/lib/tag-style";
 
@@ -71,7 +74,7 @@ export async function tagsForMany(tx: Tx, entity: TagEntity, ids: string[]): Pro
  * Finds a tag by name (case-insensitive), creating it when it doesn't exist yet. A tag that was
  * archived comes back when someone uses its name again.
  */
-export async function findOrCreateTag(tx: Tx, rawName: unknown, color: TagColor = "gray"): Promise<Tag> {
+export async function findOrCreateTag(tx: Conn, rawName: unknown, color: TagColor = "gray"): Promise<Tag> {
   const name = cleanTagName(rawName);
   if (!name) throw new Error("Tag names are 1–40 characters.");
   const [existing] = await tx.select().from(s.tags).where(eq(sql`lower(${s.tags.name})`, name.toLowerCase()));
@@ -84,7 +87,7 @@ export async function findOrCreateTag(tx: Tx, rawName: unknown, color: TagColor 
 }
 
 /** Puts a tag on a record. Adding a tag the record already has is a no-op. Returns true if it was new. */
-export async function addTag(tx: Tx, entity: TagEntity, recordId: string, tagId: string): Promise<boolean> {
+export async function addTag(tx: Conn, entity: TagEntity, recordId: string, tagId: string): Promise<boolean> {
   const rows =
     entity === "contact"
       ? await tx.insert(s.contactTags).values({ tagId, contactId: recordId }).onConflictDoNothing().returning({ tagId: s.contactTags.tagId })
@@ -94,7 +97,7 @@ export async function addTag(tx: Tx, entity: TagEntity, recordId: string, tagId:
   return rows.length > 0;
 }
 
-export async function removeTag(tx: Tx, entity: TagEntity, recordId: string, tagId: string): Promise<void> {
+export async function removeTag(tx: Conn, entity: TagEntity, recordId: string, tagId: string): Promise<void> {
   const link = LINKS[entity];
   await tx.delete(link.table).where(and(eq(link.table.tagId, tagId), eq(link.key, recordId)));
 }

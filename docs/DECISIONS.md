@@ -913,3 +913,19 @@ A read-and-browse page for tags at `/tags`, in the sidebar under Workspaces: eve
 how many people, companies and jobs carry it, and, for the picked tag (`?tag=`), those records in one
 place (100 per section, with a link to the full filtered list). Editing tags stays in Settings → Tags
 ("Manage tags"). Jobs show number, title/service, stage, client and address only — no prices.
+
+## 2026-12-07 — Automations back (workflows: when → only if → then)
+
+- Requested by Andrea ("create workflow where I can put automation"). This is automation parts 2 and 3
+  from 2026-11-25 (PR #35), which were undone with the tags in #37 because the live database hadn't
+  been migrated. Tags came back in #51; this brings back the workflow engine unchanged in behaviour.
+  The production database workflow now migrates on merge, so the earlier breakage can't recur.
+- Migrations are now `0045_workflows` (tables, no `auto_send` column — workflows never send) and
+  `0046_workflows_rls` (staff read, OWNER writes; helpers wrapped in `(select …)` per 0038).
+- **Automations** sits in the sidebar under Workspaces, next to Tags (it was under More tools).
+- `lib/tags.ts` write helpers accept the worker's connection as well as a user transaction, since
+  workflow steps add and remove tags from the worker.
+- Triggers: job enters a stage, tag added (so "Angi" from Angi leads can start a workflow), new job,
+  new person, message received, before a scheduled visit, invoice paid, compliance due. Steps: wait,
+  email, text, task, add/remove tag, move stage, notify owner, stop if the client replied. Emails and
+  texts are Outbox drafts for a person to approve; AIRnyc and do-not-contact are never messaged.
