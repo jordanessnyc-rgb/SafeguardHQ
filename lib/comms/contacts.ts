@@ -26,7 +26,8 @@ export async function findContactByEmail(conn: Conn, email: string | null | unde
 }
 
 /**
- * SPEC §6.1: no match → create a Lead contact + task "New inbound — qualify".
+ * SPEC §6.1: no match → create a Lead contact. (The "New inbound — qualify" to-do was dropped on
+ * 2026-12-07 at the team's request — see docs/DECISIONS.md. Build one with Automations if wanted.)
  * Returns the contact and whether it was just created.
  */
 export async function findOrCreateLeadByPhone(
@@ -54,12 +55,5 @@ export async function findOrCreateLeadByPhone(
       notes: `Auto-created from inbound ${opts.lineLabel ? `on ${opts.lineLabel}` : "call/text"}.`,
     })
     .returning();
-  await conn.insert(s.tasks).values({
-    title: `New inbound — qualify ${e164}`,
-    description: "Unknown number called or texted. Identify the person, link them to a property/org, or mark as spam.",
-    source: "SYSTEM_RULE",
-    contactId: contact.id,
-    dueAt: new Date(Date.now() + 4 * 3600_000),
-  });
   return { contact, created: true };
 }

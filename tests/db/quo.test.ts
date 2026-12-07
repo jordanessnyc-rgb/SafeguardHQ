@@ -121,14 +121,14 @@ describe.skipIf(!hasTestDb)("Quo webhook processing", () => {
     expect(deliveries[0].processedAt).not.toBeNull();
   });
 
-  it("an unknown number creates a lead contact and a qualify task — once", async () => {
+  it("an unknown number creates a lead contact once, and no to-do", async () => {
     await deliver(msgEvent("AC-new-1", "Do you do lead testing?", "+13475550199"));
     await deliver(msgEvent("AC-new-2", "Hello?", "+13475550199"));
     const leads = await t.db.select().from(s.contacts).where(sql`'+13475550199' = any(${s.contacts.phones})`);
     expect(leads).toHaveLength(1);
     expect(leads[0].source).toBe("QUO");
     const tasks = await t.db.select().from(s.tasks).where(eq(s.tasks.contactId, leads[0].id));
-    expect(tasks.map((x) => x.title)).toEqual(["New inbound — qualify +13475550199"]);
+    expect(tasks).toHaveLength(0);
   });
 
   it("out-of-order: summary before call.completed ends with both, and next steps become tasks once", async () => {

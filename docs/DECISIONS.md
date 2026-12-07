@@ -938,3 +938,10 @@ place (100 per section, with a link to the full filtered list). Editing tags sta
 - A person's properties = the ones they're linked to on a property page (`property_roles`, active) plus
   job sites where they're the client, once each (`lib/contacts/properties.ts`). Job-only ones show as
   "Job site". Linking still happens on the property page (People & companies); no migration.
+
+## 2026-12-07 — No more "New inbound — qualify" to-dos
+
+SPEC §6.1 said an unknown caller/texter gets a Lead contact plus a "New inbound — qualify" task. Nobody
+worked them (597 open and overdue), so at the team's request the CRM no longer creates the task, and
+migration 0047 deletes the open ones. The Lead contact and the call/text in Messages are unchanged. If
+the team wants the reminder back, they can build it as an Automation.
