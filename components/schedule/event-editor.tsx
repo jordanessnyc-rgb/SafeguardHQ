@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -49,8 +50,64 @@ function initial(mode: EditorMode, calendars: ScheduleCalendar[]): Form {
 
 const timingOf = (f: Form) => (f.allDay ? { allDay: true as const, startDay: f.startDay, endDay: f.endDay } : { allDay: false as const, start: `${f.startDay}T${f.startTime}`, end: `${f.endDay}T${f.endTime}` });
 
+/** A Titan event's details, look only (the calendar's View mode). "Edit" switches the calendar to Edit mode. */
+function EventDetails({ event, calName, onEdit, onClose }: { event: ScheduleExternal; calName: string; onEdit?: () => void; onClose: () => void }) {
+  return (
+    <Dialog open onOpenChange={(o) => o || onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{event.title}</DialogTitle>
+          <DialogDescription>
+            {event.when} · Titan calendar &quot;{calName}&quot;{event.recurring ? " · repeats" : ""}
+          </DialogDescription>
+        </DialogHeader>
+        <dl className="grid gap-3 text-sm">
+          {event.location && (
+            <div>
+              <dt className="text-xs text-muted-foreground">Where</dt>
+              <dd>{event.location}</dd>
+            </div>
+          )}
+          {event.description && (
+            <div>
+              <dt className="text-xs text-muted-foreground">Notes</dt>
+              <dd className="whitespace-pre-wrap">{event.description}</dd>
+            </div>
+          )}
+          {!event.location && !event.description && <p className="text-muted-foreground">No location or notes.</p>}
+        </dl>
+        <DialogFooter>
+          {onEdit && event.href && (
+            <Button type="button" variant="outline" onClick={onEdit}>
+              <Pencil /> Edit
+            </Button>
+          )}
+          <Button type="button" onClick={onClose}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Add or change a Titan calendar event from the schedule. Everything goes straight to Titan; the schedule reloads after. */
-export function EventEditor({ mode, calendars, onClose, onSaved }: { mode: EditorMode; calendars: ScheduleCalendar[]; onClose: () => void; onSaved: () => void }) {
+export function EventEditor({
+  mode,
+  calendars,
+  onClose,
+  onSaved,
+  readOnly = false,
+  onEdit,
+}: {
+  mode: EditorMode;
+  calendars: ScheduleCalendar[];
+  onClose: () => void;
+  onSaved: () => void;
+  /** View mode: show the event's details only; `onEdit` switches the calendar to Edit mode. */
+  readOnly?: boolean;
+  onEdit?: () => void;
+}) {
   const [f, setF] = useState<Form>(() => initial(mode, calendars));
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, start] = useTransition();
@@ -91,6 +148,8 @@ export function EventEditor({ mode, calendars, onClose, onSaved }: { mode: Edito
     });
 
   const cantEdit = editing && !editing.href;
+
+  if (readOnly && editing) return <EventDetails event={editing} calName={calName} onEdit={onEdit} onClose={onClose} />;
 
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>

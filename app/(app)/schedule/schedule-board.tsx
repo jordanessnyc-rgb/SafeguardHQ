@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarPlus, GripVertical, Plus } from "lucide-react";
+import { AlertTriangle, CalendarPlus, Eye, GripVertical, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -76,6 +76,34 @@ function lanes(jobs: Timed[]) {
 
 type Editing = { job: ScheduleJob; day: string; minutes: number; duration: number; assignedTo: string };
 
+/** View (look only: nothing moves by accident) or Edit (drag, add, change). Each person's choice is remembered on their device. */
+type Mode = "view" | "edit";
+const MODE_KEY = "ess.calendar.mode";
+let memoryMode: Mode = "view"; // used when the browser blocks storage (private window)
+const modeListeners = new Set<() => void>();
+const readMode = (): Mode => {
+  try {
+    return window.localStorage.getItem(MODE_KEY) === "edit" ? "edit" : "view";
+  } catch {
+    return memoryMode;
+  }
+};
+const subscribeMode = (fn: () => void) => {
+  modeListeners.add(fn);
+  window.addEventListener("storage", fn); // another tab switched
+  return () => {
+    modeListeners.delete(fn);
+    window.removeEventListener("storage", fn);
+  };
+};
+const setMode = (m: Mode) => {
+  memoryMode = m;
+  try {
+    window.localStorage.setItem(MODE_KEY, m);
+  } catch {}
+  modeListeners.forEach((fn) => fn());
+};
+
 export function ScheduleBoard({
   days,
   today,
@@ -107,6 +135,8 @@ export function ScheduleBoard({
   const [over, setOver] = useState<{ day: string; minutes: number } | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [editor, setEditor] = useState<EditorMode | null>(null);
+  const mode = useSyncExternalStore(subscribeMode, readMode, () => "view" as Mode);
+  const canEdit = mode === "edit";
   const [titanEvents, setTitanEvents] = useState(external);
   // After an edit the page re-reads Titan; take the fresh list (React's "adjust state when a prop changes" pattern).
   const [seenExternal, setSeenExternal] = useState(external);
@@ -230,6 +260,14 @@ export function ScheduleBoard({
               {u.label}
             </button>
           ))}
+          <div className="seg ml-auto" role="group" aria-label="Calendar mode">
+            <button type="button" aria-pressed={!canEdit} onClick={() => setMode("view")} className={cn("seg-item gap-1", !canEdit && "seg-on")} title="Look only: nothing can be moved or changed by accident">
+              <Eye className="size-3.5" aria-hidden /> View
+            </button>
+            <button type="button" aria-pressed={canEdit} onClick={() => setMode("edit")} className={cn("seg-item gap-1", canEdit && "seg-on")} title="Drag, add and change visits and events">
+              <Pencil className="size-3.5" aria-hidden /> Edit
+            </button>
+          </div>
         </div>
         {(calendars.length > 0 || calendarError) && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs">
@@ -260,7 +298,7 @@ export function ScheduleBoard({
                 Calendar settings
               </Link>
             )}
-            {calendars.length > 0 && (
+            {calendars.length > 0 && canEdit && (
               <Button type="button" size="sm" variant="outline" className="ml-auto h-7" onClick={() => setEditor({ kind: "new", day: days.includes(today) ? today : days[0] })}>
                 <Plus /> New event
               </Button>
@@ -323,10 +361,11 @@ export function ScheduleBoard({
                 <div
                   key={d}
                   role="grid"
-                  aria-label={`${dayLabel(d, "long")}: drop a job here to book it`}
+                  aria-label={canEdit ? `${dayLabel(d, "long")}: drop a job here to book it` : dayLabel(d, "long")}
                   className={cn("relative border-l border-border/70", d === today && "bg-primary/[0.025]")}
                   style={{ height: rows * ROW }}
                   onDragOver={(e) => {
+                    if (!canEdit) return;
                     e.preventDefault();
                     const at = dropAt(d, e);
                     if (over?.day !== at.day || over.minutes !== at.minutes) setOver(at);
@@ -335,6 +374,7 @@ export function ScheduleBoard({
                   onDrop={(e) => {
                     e.preventDefault();
                     setOver(null);
+                    if (!canEdit) return;
                     const job = all.find((j) => j.id === e.dataTransfer.getData("text/job-id"));
                     const at = dropAt(d, e);
                     if (job && (job.day !== at.day || job.minutes !== at.minutes)) save(job, at.day, at.minutes);
@@ -342,10 +382,10 @@ export function ScheduleBoard({
                     if (ev && (ev.day !== at.day || ev.minutes !== at.minutes)) moveTitan(ev, at.day, at.minutes);
                   }}
                   onDoubleClick={(e) => {
-                    if (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.slot) return;
+                    if (!canEdit || (e.target !== e.currentTarget && !(e.target as HTMLElement).dataset.slot)) return;
                     if (calendars.length) setEditor({ kind: "new", ...dropAt(d, e as unknown as React.DragEvent<HTMLDivElement>) });
                   }}
-                  title={calendars.length ? "Double-click an empty slot to add a calendar event" : undefined}
+                  title={canEdit && calendars.length ? "Double-click an empty slot to add a calendar event" : undefined}
                 >
                   {Array.from({ length: rows }, (_, i) => (
                     <div key={i} data-slot="1" style={{ top: i * ROW, height: ROW }} className={cn("absolute inset-x-0 border-t", (first + i * SLOT) % 60 === 0 ? "border-border/70" : "border-border/25")} />
@@ -368,12 +408,12 @@ export function ScheduleBoard({
                       <button
                         key={e.id}
                         type="button"
-                        draggable={Boolean(e.href)}
+                        draggable={canEdit && Boolean(e.href)}
                         onDragStart={(ev) => ev.dataTransfer.setData("text/titan-id", e.id)}
                         onClick={() => setEditor({ kind: "edit", event: e })}
                         style={{ top: ((e.minutes - first) / SLOT) * ROW + 1, height, left: `calc(${(l.lane / l.of) * 100}% + 2px)`, width: `calc(${100 / l.of}% - 4px)`, background: `${c}24`, borderLeftColor: c }}
-                        className="absolute cursor-grab overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs transition-shadow hover:shadow-raised hover:ring-2 hover:ring-primary/30 active:cursor-grabbing"
-                        aria-label={`${e.title}, ${e.when}. Titan calendar ${cal.get(e.calendarUrl)?.name ?? ""}. Click to change, drag to move.`}
+                        className={cn("absolute overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs transition-shadow hover:shadow-raised hover:ring-2 hover:ring-primary/30", canEdit ? "cursor-grab active:cursor-grabbing" : "cursor-pointer")}
+                        aria-label={`${e.title}, ${e.when}. Titan calendar ${cal.get(e.calendarUrl)?.name ?? ""}. ${canEdit ? "Click to change, drag to move." : "Click for details."}`}
                       >
                         <span className="block font-medium">{clock(e.minutes)}</span>
                         <span className="block truncate">{e.title}</span>
@@ -388,15 +428,16 @@ export function ScheduleBoard({
                       <button
                         key={j.id}
                         type="button"
-                        draggable
+                        draggable={canEdit}
                         onDragStart={(e) => e.dataTransfer.setData("text/job-id", j.id)}
                         onClick={() => open(j)}
                         style={{ top: ((j.minutes! - first) / SLOT) * ROW + 1, height, left: `calc(${(l.lane / l.of) * 100}% + 2px)`, width: `calc(${100 / l.of}% - 4px)` }}
                         className={cn(
-                          "absolute cursor-grab overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs ring-1 ring-black/[0.06] transition-shadow hover:shadow-raised hover:ring-primary/30 active:cursor-grabbing",
+                          "absolute overflow-hidden rounded-md border-l-[3px] px-1.5 py-1 text-left text-[11px] leading-tight shadow-xs ring-1 ring-black/[0.06] transition-shadow hover:shadow-raised hover:ring-primary/30",
+                          canEdit ? "cursor-grab active:cursor-grabbing" : "cursor-pointer",
                           j.assignedTo ? color.get(j.assignedTo) ?? UNASSIGNED : UNASSIGNED,
                         )}
-                        aria-label={`${j.jobNumber}, ${j.service}, ${clock(j.minutes!)}. Click to change.`}
+                        aria-label={`${j.jobNumber}, ${j.service}, ${clock(j.minutes!)}. ${canEdit ? "Click to change." : "Click for details."}`}
                       >
                         <span className="flex items-center gap-1 font-medium">
                           {clock(j.minutes!)}
@@ -416,6 +457,7 @@ export function ScheduleBoard({
         <details className="mt-2 text-xs text-muted-foreground">
           <summary className="cursor-pointer select-none hover:text-foreground">How the calendar works</summary>
           <p className="mt-1 max-w-prose">
+            <strong>View</strong> is look-only, so nothing moves by accident; switch to <strong>Edit</strong> (top right) to make changes. Your choice is remembered on this device.{" "}
             Drag a job onto the calendar to book it, or drag a booked visit to move it. Click a visit to change its time, length or who&apos;s going. Changes reach the Titan calendar within 5 minutes; clients are never notified.
             {calendars.length > 0 && " Tinted events are your Titan calendar events: click one to change or delete it, drag it to move it, or double-click an empty slot to add one. Those changes go to Titan right away."}
           </p>
@@ -431,8 +473,8 @@ export function ScheduleBoard({
         <ul className="max-h-[70vh] divide-y divide-border/60 overflow-y-auto">
           {filtered.length === 0 && <li className="p-3 text-sm text-muted-foreground">{waiting.length ? "No match." : "Everything open is booked."}</li>}
           {filtered.map((j) => (
-            <li key={j.id} draggable onDragStart={(e) => e.dataTransfer.setData("text/job-id", j.id)} className="flex cursor-grab items-start gap-1.5 p-3 text-xs transition-colors hover:bg-muted/50 active:cursor-grabbing">
-              <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            <li key={j.id} draggable={canEdit} onDragStart={(e) => e.dataTransfer.setData("text/job-id", j.id)} className={cn("flex items-start gap-1.5 p-3 text-xs transition-colors hover:bg-muted/50", canEdit && "cursor-grab active:cursor-grabbing")}>
+              {canEdit && <GripVertical className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
               <span className="min-w-0 flex-1">
                 <Link href={`/jobs/${j.id}`} className="font-mono hover:underline">{j.jobNumber}</Link> · {j.service}
                 <span className="block truncate font-medium">{j.address ?? "No property yet"}</span>
@@ -442,28 +484,30 @@ export function ScheduleBoard({
                   {j.movesTo && <span className="text-[10px] text-muted-foreground">ready to book</span>}
                 </span>
               </span>
-              <Button type="button" size="icon-sm" variant="ghost" aria-label={`Book ${j.jobNumber}`} onClick={() => open(j)}>
-                <CalendarPlus />
-              </Button>
+              {canEdit && (
+                <Button type="button" size="icon-sm" variant="ghost" aria-label={`Book ${j.jobNumber}`} onClick={() => open(j)}>
+                  <CalendarPlus />
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       </aside>
 
-      {editor && <EventEditor mode={editor} calendars={calendars} onClose={() => setEditor(null)} onSaved={() => router.refresh()} />}
+      {editor && <EventEditor mode={editor} calendars={calendars} readOnly={!canEdit} onEdit={() => setMode("edit")} onClose={() => setEditor(null)} onSaved={() => router.refresh()} />}
 
       {editing && (
         <Dialog open onOpenChange={(o) => o || setEditing(null)}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
-                {editing.job.day ? "Change visit" : "Book visit"} · {editing.job.jobNumber}
+                {!canEdit ? "Visit" : editing.job.day ? "Change visit" : "Book visit"} · {editing.job.jobNumber}
               </DialogTitle>
               <DialogDescription>
                 {editing.job.service}
                 {editing.job.address ? ` at ${editing.job.address}` : ""}
                 {editing.job.client ? ` for ${editing.job.client}` : ""}.
-                {!editing.job.day && editing.job.movesTo ? ` Booking moves it to ${editing.job.movesTo}.` : ""}
+                {canEdit && !editing.job.day && editing.job.movesTo ? ` Booking moves it to ${editing.job.movesTo}.` : ""}
               </DialogDescription>
             </DialogHeader>
             {editing.job.calendarError && (
@@ -471,7 +515,7 @@ export function ScheduleBoard({
                 Not on the Titan calendar yet: {editing.job.calendarError}
               </p>
             )}
-            <div className="grid gap-3 sm:grid-cols-2">
+            <fieldset disabled={!canEdit} className="grid gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="sch-day">Day</Label>
                 <Input id="sch-day" type="date" value={editing.day} onChange={(e) => setEditing({ ...editing, day: e.target.value })} />
@@ -495,16 +539,24 @@ export function ScheduleBoard({
                   {staff.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
                 </NativeSelect>
               </div>
-            </div>
+            </fieldset>
             <DialogFooter className="flex-wrap sm:justify-between">
               <span className="flex gap-2">
                 <Link href={`/jobs/${editing.job.id}`} className={buttonVariants({ variant: "ghost" })}>Open job</Link>
-                {editing.job.day && (
+                {canEdit && editing.job.day && (
                   <Button type="button" variant="ghost" className="text-destructive" disabled={pending} onClick={() => (save(editing.job, null, null), setEditing(null))}>
                     Take off schedule
                   </Button>
                 )}
               </span>
+              {!canEdit ? (
+                <span className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => setMode("edit")}>
+                    <Pencil /> Edit
+                  </Button>
+                  <Button type="button" onClick={() => setEditing(null)}>Close</Button>
+                </span>
+              ) : (
               <span className="flex gap-2">
                 <Button type="button" variant="outline" onClick={() => setEditing(null)}>Cancel</Button>
                 <Button
@@ -518,6 +570,7 @@ export function ScheduleBoard({
                   {editing.job.day ? "Save" : "Book it"}
                 </Button>
               </span>
+              )}
             </DialogFooter>
           </DialogContent>
         </Dialog>

@@ -884,3 +884,13 @@ like Messages was dropped the same day: Jordan wanted something more modern.)
   swaps positions among the boards they can see; owner-only boards keep their slots. A list that doesn't match
   what the viewer can see (stale page) is refused with "reload and try again". Tested in
   `tests/db/boards-reorder.test.ts`.
+
+## 2026-12-07 — Calendar: View / Edit switch
+
+- Requested by Andrea: "give us an option to edit the calendar or just view the calendar". Chosen over a
+  per-person permission (asked 2026-12-07).
+- **View** (the default): look only. Visits and Titan events can't be dragged, double-clicking an empty slot
+  adds nothing, "New event" and the Book buttons are hidden, and clicking a visit or event shows its details
+  with the fields locked. **Edit** is the calendar as it was. Both dialogs have an Edit button that switches modes.
+- The choice is per person and per device (browser storage, `ess.calendar.mode`); it is a convenience, not a
+  permission: anyone on staff can switch to Edit, and the server-side rules are unchanged.
