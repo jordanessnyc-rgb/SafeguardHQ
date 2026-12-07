@@ -35,6 +35,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   REFERRAL: "Referral",
   BID: "Bid",
   MANUAL: "Manual entry",
+  ANGI: "Angi",
 };
 
 export const titleCase = (v: string) =>
