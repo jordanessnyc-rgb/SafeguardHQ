@@ -16,6 +16,7 @@ import {
   MessagesSquare,
   Receipt,
   Route,
+  Siren,
   Sparkles,
   SquareKanban,
   Tags,
@@ -44,6 +45,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
   { label: "Workspaces", items: [
     { href: "/boards", label: "Boards", icon: SquareKanban },
     { href: "/board", label: "Team to-dos", icon: LayoutGrid },
+    { href: "/outreach", label: "Violation outreach", icon: Siren },
     { href: "/tags", label: "Tags", icon: Tags },
     { href: "/automations", label: "Automations", icon: Workflow },
     { href: "/airnyc", label: "AIRnyc cases", icon: HeartPulse },

@@ -6,7 +6,7 @@
 import { and, desc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { schema as s, type Tx } from "@/lib/db";
 import { TZ } from "@/lib/time";
-import { isViolationOutreach, OUTREACH_LABEL } from "./outreach";
+import { OUTREACH_TITLE_SUFFIX } from "./outreach";
 
 export const GROUP_BY = ["status", "person", "due"] as const;
 export type GroupBy = (typeof GROUP_BY)[number];
@@ -32,7 +32,11 @@ export type BoardItem = {
   createdAt: Date;
 };
 
-export async function loadBoard(tx: Tx, opts: { mine?: string }) {
+/** "team" = Team to-dos (everything except violation outreach); "outreach" = the Violation outreach workspace. */
+export type BoardKind = "team" | "outreach";
+
+export async function loadBoard(tx: Tx, opts: { mine?: string; kind?: BoardKind }) {
+  const outreach = sql`(${s.tasks.source} = 'SYSTEM_RULE' and ${s.tasks.title} like ${"%" + OUTREACH_TITLE_SUFFIX})`;
   const rows = await tx
     .select({ t: s.tasks, jobNumber: s.jobs.jobNumber, first: s.contacts.firstName, last: s.contacts.lastName, address: s.properties.addressLine })
     .from(s.tasks)
@@ -44,6 +48,7 @@ export async function loadBoard(tx: Tx, opts: { mine?: string }) {
         isNull(s.tasks.archivedAt),
         or(inArray(s.tasks.status, ["OPEN", "IN_PROGRESS"]), gt(sql`coalesce(${s.tasks.completedAt}, ${s.tasks.updatedAt})`, sql`now() - make_interval(days => ${DONE_DAYS})`)),
         opts.mine ? eq(s.tasks.assignee, opts.mine) : undefined,
+        opts.kind === "outreach" ? outreach : opts.kind === "team" ? sql`not ${outreach}` : undefined,
       ),
     )
     .orderBy(sql`${s.tasks.dueAt} asc nulls last`, desc(s.tasks.createdAt))
@@ -88,16 +93,11 @@ export type BoardGroup = { key: string; title: string; color: string; items: Boa
 
 /** Splits the items into Monday-style groups. Finished items always sit in their own last group. */
 export function groupBoard(items: BoardItem[], by: GroupBy, staff: { id: string; name: string }[], now: Date): BoardGroup[] {
-  const isOpen = (i: BoardItem) => i.status === "OPEN" || i.status === "IN_PROGRESS";
-  // Open violation-outreach to-dos live in their own folder at the top, whatever the grouping.
-  const outreach = items.filter((i) => isOpen(i) && isViolationOutreach(i));
-  const folder: BoardGroup[] = outreach.length ? [{ key: "outreach", title: OUTREACH_LABEL, color: "#bb3354", items: outreach }] : [];
-  const open = items.filter((i) => isOpen(i) && !isViolationOutreach(i));
+  const open = items.filter((i) => i.status === "OPEN" || i.status === "IN_PROGRESS");
   const finished = items.filter((i) => i.status === "DONE" || i.status === "CANCELED");
   const done: BoardGroup = { key: "done", title: `Done (last ${DONE_DAYS} days)`, color: "#00a35c", items: finished };
   if (by === "status")
     return [
-      ...folder,
       { key: "todo", title: "To do", color: "#7c8798", items: open.filter((i) => i.status === "OPEN"), add: { status: "OPEN" } },
       { key: "working", title: "Working on it", color: "#f2a23a", items: open.filter((i) => i.status === "IN_PROGRESS"), add: { status: "IN_PROGRESS" } },
       done,
@@ -105,11 +105,10 @@ export function groupBoard(items: BoardItem[], by: GroupBy, staff: { id: string;
   if (by === "person") {
     const groups: BoardGroup[] = staff.map((p, k) => ({ key: p.id, title: p.name, color: ["#579bfc", "#a25ddc", "#e2445c", "#00c875", "#fdab3d", "#66ccff"][k % 6], items: open.filter((i) => i.assignee === p.id), add: { assignee: p.id } }));
     const nobody = open.filter((i) => !i.assignee || !staff.some((p) => p.id === i.assignee));
-    return [...folder, ...groups, { key: "nobody", title: "Not assigned", color: "#7c8798", items: nobody, add: { assignee: null } }, done];
+    return [...groups, { key: "nobody", title: "Not assigned", color: "#7c8798", items: nobody, add: { assignee: null } }, done];
   }
   const by_ = (k: ReturnType<typeof dueGroup>) => open.filter((i) => dueGroup(i.dueAt, now) === k);
   return [
-    ...folder,
     { key: "overdue", title: "Overdue", color: "#e2445c", items: by_("overdue") },
     { key: "today", title: "Today", color: "#f2a23a", items: by_("today"), add: { dueInDays: 0 } },
     { key: "week", title: "This week", color: "#579bfc", items: by_("week"), add: { dueInDays: 3 } },

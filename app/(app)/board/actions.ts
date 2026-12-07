@@ -11,6 +11,7 @@ const status = z.enum(["OPEN", "IN_PROGRESS", "DONE", "CANCELED"]);
 
 function refresh() {
   revalidatePath("/board");
+  revalidatePath("/outreach");
   revalidatePath("/tasks");
   revalidatePath("/");
 }

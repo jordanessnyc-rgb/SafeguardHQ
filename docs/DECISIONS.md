@@ -946,9 +946,10 @@ worked them (597 open and overdue), so at the team's request the CRM no longer c
 migration 0047 deletes the open ones. The Lead contact and the call/text in Messages are unchanged. If
 the team wants the reminder back, they can build it as an Automation.
 
-## 2026-12-07 — "Violation outreach" folder on Team to-dos
+## 2026-12-07 — "Violation outreach" workspace
 
-The nightly NYC Open Data check creates "New violations at … — draft outreach" to-dos. On Team to-dos
-the open ones now sit in their own "Violation outreach" group at the top (in every grouping), each row
-shows a "Violation outreach" label and a link to the property. Matched on source SYSTEM_RULE + the title
-suffix (lib/tasks/outreach.ts), so no schema change.
+The nightly NYC Open Data check creates "New violations at … — draft outreach" to-dos. At the team's
+request they now have their own page, Workspaces → Violation outreach (same table as Team to-dos, grouped
+by due date by default, no "+ Add item"), and no longer appear on Team to-dos. Each row shows a
+"Violation outreach" label and a link to the property. Matched on source SYSTEM_RULE + the title suffix
+(lib/tasks/outreach.ts), so no schema change.

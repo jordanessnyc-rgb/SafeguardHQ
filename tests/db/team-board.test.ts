@@ -59,20 +59,16 @@ describe.skipIf(!hasTestDb)("team board", () => {
     expect(byPerson.find((g) => g.key === "done")?.add).toBeUndefined();
   });
 
-  it("violation-outreach to-dos sit in their own labelled folder at the top", async () => {
-    const { items, staff } = await andrea.as((tx) => loadBoard(tx, {}));
-    const base = items[0];
-    const outreach = { ...base, id: "o1", title: "New violations at 1 MAIN ST: 2 HPD — draft outreach", source: "SYSTEM_RULE", status: "OPEN" as const, assignee: null };
-    const done = { ...outreach, id: "o2", status: "DONE" as const };
-    for (const by of ["status", "person", "due"] as const) {
-      const groups = groupBoard([...items, outreach, done], by, staff, now);
-      expect(groups[0]).toMatchObject({ key: "outreach", title: "Violation outreach" });
-      expect(groups[0].items.map((i) => i.id)).toEqual(["o1"]);
-      expect(groups[0].add).toBeUndefined();
-      expect(groups.slice(1).flatMap((g) => g.items).some((i) => i.id === "o1")).toBe(false);
-      expect(groups.at(-1)?.items.some((i) => i.id === "o2")).toBe(true);
-    }
-    // No outreach to-dos → no empty folder.
-    expect(groupBoard(items, "status", staff, now)[0].key).toBe("todo");
+  it("violation-outreach to-dos live in their own workspace, not on Team to-dos", async () => {
+    const [o] = await t.db.insert(s.tasks).values({ title: "New violations at 1 MAIN ST: 2 HPD — draft outreach", source: "SYSTEM_RULE", status: "OPEN" }).returning();
+    // A hand-typed to-do that merely mentions outreach stays on Team to-dos.
+    const [m] = await t.db.insert(s.tasks).values({ title: "Plan outreach — draft outreach", source: "MANUAL", status: "OPEN" }).returning();
+    const team = await andrea.as((tx) => loadBoard(tx, { kind: "team" }));
+    const outreach = await andrea.as((tx) => loadBoard(tx, { kind: "outreach" }));
+    expect(team.items.map((i) => i.id)).toContain(m.id);
+    expect(team.items.map((i) => i.id)).not.toContain(o.id);
+    expect(outreach.items.map((i) => i.id)).toEqual([o.id]);
+    await t.db.delete(s.tasks).where(eq(s.tasks.id, o.id));
+    await t.db.delete(s.tasks).where(eq(s.tasks.id, m.id));
   });
 });
