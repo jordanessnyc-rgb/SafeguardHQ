@@ -929,3 +929,12 @@ place (100 per section, with a link to the full filtered list). Editing tags sta
   new person, message received, before a scheduled visit, invoice paid, compliance due. Steps: wait,
   email, text, task, add/remove tag, move stage, notify owner, stop if the client replied. Emails and
   texts are Outbox drafts for a person to approve; AIRnyc and do-not-contact are never messaged.
+
+## 2026-12-07 — Property addresses under each person
+
+- Requested by Andrea: show a person's property address under their name. The People list shows up to
+  two addresses under each name (then "+N more"); the contact page shows up to three under the name, with
+  the role (Owner, Tenant…), and the full list stays under Jobs & properties.
+- A person's properties = the ones they're linked to on a property page (`property_roles`, active) plus
+  job sites where they're the client, once each (`lib/contacts/properties.ts`). Job-only ones show as
+  "Job site". Linking still happens on the property page (People & companies); no migration.

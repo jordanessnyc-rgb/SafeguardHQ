@@ -4,6 +4,7 @@ import { addTagAction, removeTagAction } from "@/app/(app)/tags/actions";
 import type { Tag } from "@/lib/tag-style";
 import type { ContactKind } from "@/lib/contacts/kind-labels";
 import { ContactTypeSelect } from "./contact-type-select";
+import { propertyAddress } from "@/lib/contacts/properties";
 import type { ReactNode } from "react";
 import {
   ArrowLeft,
@@ -14,6 +15,7 @@ import {
   ChevronDown,
   FileText,
   Mail,
+  MapPin,
   MessageSquare,
   NotebookPen,
   Phone,
@@ -146,6 +148,20 @@ export function ContactWorkspaceView({
                 )}
               </div>
             </div>
+            {properties.length > 0 && (
+              <ul aria-label="Properties" className="space-y-0.5 text-sm">
+                {properties.slice(0, 3).map((p) => (
+                  <li key={p.id}>
+                    <Link href={`/properties/${p.id}`} className="flex min-w-0 items-center gap-1.5 hover:underline">
+                      <MapPin aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                      <span className="truncate">{propertyAddress(p)}</span>
+                      {p.role && <span className="shrink-0 text-xs text-muted-foreground">· {titleCase(p.role)}</span>}
+                    </Link>
+                  </li>
+                ))}
+                {properties.length > 3 && <li className="pl-5 text-xs text-muted-foreground">+{properties.length - 3} more under Jobs &amp; properties</li>}
+              </ul>
+            )}
             {c.doNotContact && <Badge variant="destructive">Do not contact</Badge>}
             <ContactTypeSelect key={c.relationship ?? "auto"} id={id} value={c.relationship} auto={organize.autoKind} />
             <TagEditor tags={organize.tags} allTags={organize.allTags} add={addTagAction.bind(null, "contact", id)} remove={removeTagAction.bind(null, "contact", id)} />
@@ -433,13 +449,13 @@ export function ContactWorkspaceView({
                     <div className="space-y-1.5">
                       <h3 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Properties</h3>
                       {properties.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">Not linked to a property. Link from the property page.</p>
+                        <p className="text-sm text-muted-foreground">No properties yet. Link one from the property page, or add a job.</p>
                       ) : (
                         <ul className="space-y-1">
                           {properties.map((p) => (
                             <li key={p.id}>
                               <Link href={`/properties/${p.id}`} className="block text-sm hover:underline">
-                                <Badge variant="secondary" className="mr-1.5">{titleCase(p.role)}</Badge>
+                                <Badge variant="secondary" className="mr-1.5">{p.role ? titleCase(p.role) : "Job site"}</Badge>
                                 {p.address}
                                 {p.unit ? ` #${p.unit}` : ""}
                               </Link>

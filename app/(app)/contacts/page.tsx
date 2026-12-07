@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MapPin } from "lucide-react";
 import { col } from "@/lib/db/sql";
 import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { buttonVariants } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import { listHref, PAGE_SIZE, pageFrom, pageWindow } from "@/lib/list";
 import { formatPhone, toE164 } from "@/lib/phone";
 import { TagRow } from "@/components/tag-chip";
 import { hasTag, listTags, tagParam, tagsForMany } from "@/lib/tags";
+import { propertiesForContacts, propertyAddress, type ContactProperty } from "@/lib/contacts/properties";
 import { BRAND_LABELS, ORG_TYPE_LABELS, SOURCE_LABELS } from "@/lib/labels";
 import { CONTACT_KINDS, hasOpenJobSql, isContactKind, KIND_LABEL, KIND_PLURAL, KIND_STYLE, kindSql, quietSql, type ContactKind } from "@/lib/contacts/kind";
 import { cn } from "@/lib/utils";
@@ -28,6 +30,22 @@ const SORTS = [
   ["jobs", "Most jobs"],
   ["newest", "Newest added"],
 ] as const;
+
+/** The person's properties under their name: up to two addresses, then "+N more". */
+function PropertyLines({ props }: { props: ContactProperty[] | undefined }) {
+  if (!props?.length) return null;
+  return (
+    <span className="mt-0.5 flex flex-col text-xs text-muted-foreground">
+      {props.slice(0, 2).map((p) => (
+        <Link key={p.id} href={`/properties/${p.id}`} className="flex min-w-0 items-center gap-1 hover:text-foreground hover:underline">
+          <MapPin aria-hidden className="size-3 shrink-0" />
+          <span className="truncate">{propertyAddress(p)}</span>
+        </Link>
+      ))}
+      {props.length > 2 && <span className="pl-4">+{props.length - 2} more</span>}
+    </span>
+  );
+}
 
 export default async function ContactsPage({ searchParams }: PageProps<"/contacts">) {
   const user = await requireStaff();
@@ -73,7 +91,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
     sort === "newest" ? [desc(s.contacts.createdAt)] :
     [];
 
-  const { total, rows, win, allTags, rowTags, tabCounts } = await user.db(async (tx) => {
+  const { total, rows, win, allTags, rowTags, rowProps, tabCounts } = await user.db(async (tx) => {
     const [{ n }] = await tx.select({ n: count() }).from(s.contacts).leftJoin(s.organizations, eq(s.organizations.id, s.contacts.orgId)).where(where);
     const win = pageWindow(n, pageFrom(sp.page));
     const rows = await tx
@@ -91,7 +109,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
       .where(base)
       .groupBy(sql`1`);
     const tabCounts = new Map(tabRows.map((r) => [r.kind, r.n]));
-    return { total: n, rows, win, allTags: await listTags(tx), rowTags: await tagsForMany(tx, "contact", rows.map((r) => r.c.id)), tabCounts };
+    return { total: n, rows, win, allTags: await listTags(tx), rowTags: await tagsForMany(tx, "contact", rows.map((r) => r.c.id)), rowProps: await propertiesForContacts(tx, rows.map((r) => r.c.id)), tabCounts };
   });
   const params = { q, tag, orgType, brand, source, open: open ? "1" : undefined, quiet, dnc: dnc ? "1" : undefined, sort: sort === "name" ? undefined : sort };
   const href = (page: number) => listHref("/contacts", { ...params, kind, page });
@@ -186,6 +204,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
                 <TableCell>
                   <Link className="font-medium hover:underline" href={`/contacts/${c.id}`}>{personName(c)}</Link>
                   {c.doNotContact && <Badge variant="destructive" className="ml-2">Do not contact</Badge>}
+                  <PropertyLines props={rowProps.get(c.id)} />
                   <TagRow tags={rowTags.get(c.id)} className="mt-1" />
                 </TableCell>
                 <TableCell className="hidden lg:table-cell">
