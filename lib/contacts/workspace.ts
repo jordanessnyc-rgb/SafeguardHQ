@@ -5,6 +5,7 @@
  */
 import { and, asc, desc, eq, ilike, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { schema as s, type Tx } from "@/lib/db";
+import { propertiesForContacts } from "@/lib/contacts/properties";
 
 export const PANELS = ["notes", "tasks", "appointments", "documents", "jobs"] as const;
 export type Panel = (typeof PANELS)[number];
@@ -69,11 +70,8 @@ export async function loadContactWorkspace(tx: Tx, contactId: string, opts: { no
         .limit(50)
     : [];
 
-  const properties = await tx
-    .select({ role: s.propertyRoles.role, id: s.properties.id, address: s.properties.addressLine, unit: s.properties.unit, borough: s.properties.borough })
-    .from(s.propertyRoles)
-    .innerJoin(s.properties, eq(s.properties.id, s.propertyRoles.propertyId))
-    .where(and(eq(s.propertyRoles.contactId, contactId), eq(s.propertyRoles.active, true)));
+  // Linked on a property page, plus job sites where they're the client.
+  const properties = (await propertiesForContacts(tx, [contactId])).get(contactId) ?? [];
 
   const orgs = await tx.select({ id: s.organizations.id, name: s.organizations.name }).from(s.organizations).where(isNull(s.organizations.archivedAt)).orderBy(asc(s.organizations.name));
 

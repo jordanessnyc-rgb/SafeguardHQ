@@ -4,6 +4,10 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Field } from "@/components/forms";
 import { BRAND_LABELS, SOURCE_LABELS } from "@/lib/labels";
 import { formatPhone } from "@/lib/phone";
+import Link from "next/link";
+import { MapPin } from "lucide-react";
+import { propertyAddress, type ContactProperty } from "@/lib/contacts/properties";
+import { titleCase } from "@/lib/labels";
 
 type Contact = {
   firstName?: string | null;
@@ -19,11 +23,25 @@ type Contact = {
   notes?: string | null;
 };
 
-export function ContactFields({ contact = {}, orgs }: { contact?: Contact; orgs: { id: string; name: string }[] }) {
+export function ContactFields({ contact = {}, orgs, properties }: { contact?: Contact; orgs: { id: string; name: string }[]; properties?: ContactProperty[] }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <Field label="First name"><Input name="firstName" defaultValue={contact.firstName ?? ""} /></Field>
       <Field label="Last name"><Input name="lastName" defaultValue={contact.lastName ?? ""} /></Field>
+      {properties && properties.length > 0 && (
+        <div className="space-y-1.5 sm:col-span-2">
+          <p className="text-sm font-medium leading-none">{properties.length === 1 ? "Property" : "Properties"}</p>
+          <ul className="space-y-1 rounded-md border bg-muted/40 px-3 py-2">
+            {properties.map((p) => (
+              <li key={p.id} className="flex min-w-0 items-start gap-1.5 text-sm">
+                <MapPin className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                <Link href={`/properties/${p.id}`} className="min-w-0 break-words hover:underline">{propertyAddress(p)}</Link>
+                <span className="shrink-0 text-xs text-muted-foreground">· {p.role ? titleCase(p.role) : "Job site"}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <Field label="Organization">
         <NativeSelect name="orgId" defaultValue={contact.orgId ?? ""}>
           <option value="">— none —</option>
