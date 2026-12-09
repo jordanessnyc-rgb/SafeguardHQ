@@ -67,7 +67,13 @@ export default async function CommsSettingsPage() {
             {d.mail.map((m) => (
               <div key={m.mailbox + m.folder} className="text-xs">
                 {m.mailbox}
-                {m.folder !== "INBOX" && <> ({m.folder})</>}: last OK {fmtDate(m.lastOkAt, true)}
+                {m.folder.startsWith("history:") ? (
+                  <> ({m.folder.slice(8)}, past emails): {m.lastOkAt ? `imported ${fmtDate(m.lastOkAt, true)}` : "importing…"}</>
+                ) : (
+                  <>
+                    {m.folder !== "INBOX" && <> ({m.folder})</>}: last OK {fmtDate(m.lastOkAt, true)}
+                  </>
+                )}
                 {m.lastError && <span className="block text-destructive">{m.lastError}</span>}
               </div>
             ))}
