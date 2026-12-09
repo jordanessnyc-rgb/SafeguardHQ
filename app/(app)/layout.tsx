@@ -1,5 +1,6 @@
 import { MobileNav, SideNav } from "@/components/app-nav";
 import { CommandPalette } from "@/components/command-palette";
+import { InstallApp } from "@/components/install-app";
 import { requireStaff } from "@/lib/auth/session";
 import { aiEnabled } from "@/lib/ai/enabled";
 import { navCounts } from "@/lib/nav-counts";
@@ -14,7 +15,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       <SideNav {...nav} />
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileNav {...nav} />
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-24 md:px-8 md:py-7 md:pb-8">{children}</main>
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-7 md:pb-8">
+          <InstallApp />
+          {children}
+        </main>
       </div>
       <CommandPalette isOwner={nav.isOwner} ai={nav.ai} />
     </div>

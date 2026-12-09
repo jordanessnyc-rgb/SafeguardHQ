@@ -10,9 +10,11 @@ export const metadata: Metadata = {
   title: { default: "ESS CRM", template: "%s · ESS CRM" },
   description: "Environmental Safeguard Solutions — jobs, properties, and compliance work",
   robots: { index: false, follow: false },
+  // Installed on an iPhone home screen, it opens full screen as "ESS CRM" (see app/manifest.ts).
+  appleWebApp: { capable: true, title: "ESS CRM", statusBarStyle: "default" },
 };
 
-export const viewport: Viewport = { themeColor: "#146432", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#146432", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
