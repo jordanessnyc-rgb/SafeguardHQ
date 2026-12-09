@@ -1024,3 +1024,25 @@ Jordan asked for Messages to match the Today page. The green header band is repl
 summary card (title, description, New button) with the counts as white cards beside it. Looks only;
 `components/inbox/messages-header.tsx`, used by conversations, the filing boxes and Drafts & approvals.
 
+## 2026-12-09 — Push notifications (web push)
+
+Jordan asked for push notifications. Staff can switch them on per device from the bell in the menu
+(desktop browsers, Android, and iPhone once the CRM is on the home screen).
+
+- **What notifies.** New inbound texts and missed calls; @mentions and "assigned to you"; emails only if
+  that device asks for them (off by default: volume). A text/call/email goes to whoever the conversation
+  is assigned to, or to the whole team when nobody is.
+- **What a notification says.** Sender and the start of a text; sender and subject for an email. An
+  AIRnyc / protected message says only "New protected message": no name, number, subject or text leaves
+  the CRM (CLAUDE.md rule 5; tested in `tests/db/push.test.ts`). Nothing about pricing is ever pushed.
+- **Never to clients.** Push goes to OWNER and VA devices only. Subcontractors cannot register a device
+  (RLS, migration 0052); nobody can read anyone else's devices.
+- **Not news, no push.** Anything older than 15 minutes is skipped, so a first mailbox sync or a history
+  import doesn't flood phones. A re-delivered Quo webhook doesn't notify twice (`xmax = 0`).
+- **Failure is quiet.** A failed push never breaks a webhook, a mail import or a save. A device the push
+  service reports as gone is forgotten.
+- **Off until configured.** Needs three VAPID settings on both Vercel and the worker (RUNBOOK "Push
+  notifications"). `public/sw.js` handles push only and caches nothing.
+- Library: `web-push` 4 (named exports; a default import fails at build). Followed the Next.js PWA guide
+  in `node_modules/next/dist/docs` rather than older examples.
+

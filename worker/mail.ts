@@ -4,6 +4,7 @@
  * UIDVALIDITY + last-UID tracking so nothing is processed twice. Every message goes through
  * lib/mail/ingest (idempotent on Message-ID as a second line of defence).
  */
+import { notifyInbound } from "@/lib/push/notify";
 import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
@@ -91,7 +92,9 @@ async function processFolder(client: ImapFlow, deps: Deps, folder: string): Prom
   }
   for (const msg of messages.sort((a, b) => a.uid - b.uid)) {
     try {
-      await db.transaction((tx) => ingestEmail(tx, msg.source as Buffer, { mailbox: cfg.user, storage: deps.storage, drive: deps.drive, sent: folder !== FOLDER }));
+      const res = await db.transaction((tx) => ingestEmail(tx, msg.source as Buffer, { mailbox: cfg.user, storage: deps.storage, drive: deps.drive, sent: folder !== FOLDER }));
+      // New inbound mail only; old mail being caught up on is skipped inside (it isn't news).
+      if (!res.duplicate && res.direction === "INBOUND" && res.activityId) await notifyInbound(db, res.activityId);
       n++;
     } catch (e) {
       // Don't let one bad message wedge the mailbox: record it, tell a human, move on.

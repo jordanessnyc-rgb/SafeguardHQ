@@ -28,6 +28,8 @@ type Line = typeof s.phoneLines.$inferSelect;
 export type QuoOutcome = {
   handled: boolean;
   activityId?: string;
+  /** A new inbound text or a missed call: push it to the team after the transaction (lib/push/notify.ts). */
+  notify?: string;
   note?: string;
   /** Approved outbound messages to send AFTER the transaction commits (never send inside it). */
   toSend?: string[];
@@ -136,8 +138,9 @@ async function onMessage(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
       // Delivery-status events only advance the status; they never overwrite content.
       set: { callStatus: status, externalUrl: sql`coalesce(${s.activities.externalUrl}, excluded.external_url)`, updatedAt: new Date() },
     })
-    .returning({ id: s.activities.id });
-  return { handled: true, activityId: row.id };
+    // xmax = 0 only on a fresh insert, so a re-delivered or status-update event doesn't notify again.
+    .returning({ id: s.activities.id, inserted: sql<boolean>`(xmax = 0)` });
+  return { handled: true, activityId: row.id, ...(incoming && row.inserted ? { notify: row.id } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -186,7 +189,7 @@ async function onCall(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
     const approvedId = await missedCallTextback(conn, { activityId: row.id, line, contactId: contact.id, to: phone!, firstName: contact.firstName, at: core.occurredAt });
     if (approvedId) toSend.push(approvedId);
   }
-  return { handled: true, activityId: row.id, toSend };
+  return { handled: true, activityId: row.id, toSend, ...(missed ? { notify: row.id } : {}) };
 }
 
 async function missedCallTextback(

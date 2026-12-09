@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { SearchButton } from "@/components/command-palette";
 import { cn } from "@/lib/utils";
+import { PushButton } from "@/components/push-settings";
 import { groupsFor, NEW_ITEMS, type NavCounts } from "@/components/nav-config";
 
 const isActive = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(`${href}/`));
@@ -115,6 +116,7 @@ function Identity({ name, role }: { name: string; role: string }) {
       >
         <Settings className="size-4" />
       </Link>
+      <PushButton />
       <Link
         href="/account/password"
         aria-label="Change password"
@@ -177,7 +179,8 @@ export function MobileNav({ isOwner, ai, counts, name, role }: { isOwner: boolea
           <Image src="/ess-mark.png" alt="" width={28} height={28} priority className="size-7 shrink-0" />
           <span className="text-sm font-semibold">ESS CRM</span>
         </Link>
-        <div className="ml-auto flex gap-1.5">
+        <div className="ml-auto flex items-center gap-1.5">
+          <PushButton className="size-9 rounded-xl hover:bg-card" />
           <SearchButton iconOnly />
           <NewMenu iconOnly />
         </div>

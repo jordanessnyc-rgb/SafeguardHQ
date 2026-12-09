@@ -1326,6 +1326,31 @@ export const notifications = pgTable(
   (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt)],
 );
 
+/**
+ * One row per phone or browser a staff member has switched push notifications on for. The endpoint and
+ * keys come from the browser; they only let our server (which holds the VAPID private key) send to it.
+ * The three switches are per device: what that device wants to be told about.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    notifyTexts: boolean("notify_texts").notNull().default(true),
+    notifyEmails: boolean("notify_emails").notNull().default(false),
+    notifyMentions: boolean("notify_mentions").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
+
 /** When each person last opened Team chat, for the unread count. */
 export const chatReads = pgTable("chat_reads", {
   userId: uuid("user_id")

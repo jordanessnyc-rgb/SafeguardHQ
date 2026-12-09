@@ -358,6 +358,20 @@
       "when": 1796679420086,
       "tag": "0050_todo_groups_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796853751420,
+      "tag": "0051_push_subscriptions",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796853752605,
+      "tag": "0052_push_subscriptions_rls",
+      "breakpoints": true
     }
   ]
 }
