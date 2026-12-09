@@ -100,7 +100,7 @@ function Identity({ name, role }: { name: string; role: string }) {
     .map((w) => w[0]?.toUpperCase())
     .join("");
   return (
-    <div className="flex items-center gap-2.5 border-t border-sidebar-border pt-3">
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-t border-sidebar-border pt-3">
       <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-(--brand-sage) text-xs font-semibold text-white">
         {initials}
       </span>
@@ -108,6 +108,8 @@ function Identity({ name, role }: { name: string; role: string }) {
         <div className="truncate font-medium text-foreground">{name}</div>
         <div className="text-muted-foreground">{role}</div>
       </div>
+      {/* Four buttons don't fit beside the name: they sit on their own line under it. */}
+      <div className="flex w-full items-center justify-end gap-1">
       <Link
         href="/settings"
         aria-label="Settings"
@@ -130,6 +132,7 @@ function Identity({ name, role }: { name: string; role: string }) {
           <LogOut className="size-4" />
         </button>
       </form>
+      </div>
     </div>
   );
 }

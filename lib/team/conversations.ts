@@ -34,6 +34,8 @@ export type ConversationRow = {
   unread: number;
   starred: boolean;
   lastReadAt: Date | null;
+  /** A group text: everyone in it except our own line. Null for an ordinary conversation. */
+  group: string[] | null;
 };
 
 const live = sql`${col(s.activities.archivedAt)} is null and not (coalesce(${col(s.activities.raw)}, '{}'::jsonb) ? 'trashed')`;
@@ -90,7 +92,7 @@ export async function listConversations(tx: Tx, opts: { me: string; channel: Msg
       l.type::text as last_type, l.direction::text as last_direction, l.subject as last_subject, left(l.body, 200) as snippet, l.sensitive,
       l.contact_id, ct.first_name, ct.last_name,
       case when l.direction = 'INBOUND' then l.from_address else l.to_address end as address,
-      c.unread, st.created_at is not null as starred, c.last_read_at
+      c.unread, st.created_at is not null as starred, c.last_read_at, l.group_participants
     from c
     join co on co.key = c.key
     join ${s.activities} l on l.id = c.recent[1]
@@ -116,6 +118,7 @@ export async function listConversations(tx: Tx, opts: { me: string; channel: Msg
     unread: Number(r.unread ?? 0),
     starred: Boolean(r.starred),
     lastReadAt: r.last_read_at ? new Date(r.last_read_at as string) : null,
+    group: String(r.key).startsWith("g:") ? ((r.group_participants as string[] | null) ?? []) : null,
   }));
 }
 

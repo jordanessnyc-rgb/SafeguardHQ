@@ -11,7 +11,7 @@ import { assignConversation } from "@/lib/team/inbox";
 import { createUser, hasTestDb, pgError, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
 
 const now = new Date("2026-12-09T15:00:00Z");
-const base = { id: "11111111-1111-4111-8111-111111111111", direction: "INBOUND" as const, sensitive: false, airnycCaseId: null, contactId: null, fromAddress: "+17185550100", toAddress: "+19293051232", subject: null, body: "Is the inspector still coming at 10?", callStatus: "received", occurredAt: new Date(now.getTime() - 60_000) };
+const base = { id: "11111111-1111-4111-8111-111111111111", direction: "INBOUND" as const, sensitive: false, airnycCaseId: null, contactId: null, fromAddress: "+17185550100", toAddress: "+19293051232", subject: null, body: "Is the inspector still coming at 10?", callStatus: "received", groupKey: null, occurredAt: new Date(now.getTime() - 60_000) };
 
 describe("what a push says (no database)", () => {
   it("names the sender and shows the start of a text", () => {

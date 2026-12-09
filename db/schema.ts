@@ -736,6 +736,10 @@ export const activities = pgTable(
     fromAddress: text("from_address"), // E.164 or email of the counterpart / sender
     toAddress: text("to_address"),
     threadKey: text("thread_key"), // email Message-ID root / Quo conversation id
+    // Group texts (more than one outside number): the Quo conversation id and everyone in it except our
+    // own line. A group is its own conversation in Messages, never folded into one person's thread.
+    groupKey: text("group_key"),
+    groupParticipants: text("group_participants").array(),
     transcript: text("transcript"),
     attachments: jsonb("attachments").$type<{ filename: string; contentType: string; size: number; storageBucket: string; storagePath: string; documentId?: string; ownerOnly?: boolean }[]>(),
     callStatus: text("call_status"),
@@ -754,6 +758,7 @@ export const activities = pgTable(
     index("activities_property_idx").on(t.propertyId, t.occurredAt),
     uniqueIndex("activities_external_uq").on(t.type, t.externalId),
     index("activities_thread_idx").on(t.threadKey),
+    index("activities_group_idx").on(t.groupKey),
     index("activities_triage_idx").on(t.triageStatus),
   ],
 );

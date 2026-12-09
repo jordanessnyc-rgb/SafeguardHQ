@@ -1046,3 +1046,25 @@ Jordan asked for push notifications. Staff can switch them on per device from th
 - Library: `web-push` 4 (named exports; a default import fails at build). Followed the Next.js PWA guide
   in `node_modules/next/dist/docs` rather than older examples.
 
+## 2026-12-09 — Group texts are their own conversations
+
+Jordan noticed Phone & texts didn't show group chats. They were arriving, but each text in a group was
+filed under whoever sent it, as if it were one-to-one, so a group was scattered across people's threads.
+
+- **Quo docs checked (API version 2026-03-30).** A text webhook's `context` carries `senderIdentifier`,
+  `recipientIdentifiers` (array) and `conversationId`; there is no `participants` field on text events
+  (calls have one). The docs do not say that `recipientIdentifiers` lists every group member, and do not
+  describe how a reply to a group is routed. Sending accepts up to 10 numbers in `to`.
+- **Rule.** A text is a group text when sender + recipients, minus every line of ours, is more than one
+  number (`groupOf` in `lib/comms/quo-events.ts`). It is saved with `group_key` (the Quo conversation id)
+  and `group_participants`. Conversation key `g:<id>` comes first, so a group is one conversation in
+  Messages; a person's own thread leaves their group texts out. Nothing is called a group when we have
+  no lines on file (we couldn't tell our number from a participant).
+- **Past texts.** Migration 0054 marks group texts already saved, from the stored Quo event. AIRnyc-line
+  texts keep no stored event, so old AIRnyc group texts stay where they were; new ones are grouped.
+- **Replying.** Not from the CRM yet: the reply box on a group offers internal comments only and points
+  to the Quo app. Sending one text to several clients is a client-communication decision for Jordan,
+  and Quo doesn't document reply routing. To revisit once Jordan decides.
+- The screen shows who sent each text, a Group badge in the list, and the people in the side panel
+  (linked to their contact when they are in the CRM).
+

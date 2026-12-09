@@ -1,6 +1,7 @@
 /**
  * One conversation per person/company on the Messages page (Inbox, Sent, Archived). No new tables:
  * the conversation is computed from each message.
+ *   g:<group id>        — a group text (several outside numbers): one conversation for the group
  *   c:<contact id>      — linked to a CRM contact: everything with that person
  *   p:<phone>           — texts/calls with a number not in the CRM
  *   d:<domain>          — email with a company not in the CRM: everything from @vercel.com together
@@ -8,7 +9,7 @@
  *   e:<address>         — personal mailboxes (gmail, yahoo…) and our own domain stay one per address
  *   m:<message id>      — nothing to group on
  */
-import { and, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { schema as s } from "@/lib/db";
 
 /** Mail providers shared by unrelated people, plus our own domain: never grouped by domain. */
@@ -24,6 +25,7 @@ const email = sql`substring(${counterpart} from '[^<>\\s",]+@[^<>\\s",]+')`;
 const domain = sql`regexp_replace(split_part(${email}, '@', 2), '^.*\\.([^.]+\\.[^.]+)$', '\\1')`;
 
 export const conversationKeySql: SQL<string> = sql<string>`case
+  when ${s.activities.groupKey} is not null then 'g:' || ${s.activities.groupKey}
   when ${s.activities.contactId} is not null then 'c:' || ${s.activities.contactId}::text
   when ${s.activities.type} in ('SMS', 'CALL') and nullif(${counterpart}, '') is not null then 'p:' || ${counterpart}
   when ${email} is not null and ${domain} <> all(${sql.raw(`array[${PERSONAL_DOMAINS.map((d) => `'${d}'`).join(",")}]`)}) then 'd:' || ${domain}
@@ -39,13 +41,16 @@ export function conversationWhere(key: string): SQL {
   const v = key.slice(2);
   const exact = sql`${conversationKeySql} = ${key}`;
   const like = `%${v.replace(/[\\%]/g, "\\$&")}%`;
-  if (key.startsWith("c:")) return eq(s.activities.contactId, v);
+  if (key.startsWith("g:")) return eq(s.activities.groupKey, v);
+  // A person's own thread leaves out the group texts they are in.
+  if (key.startsWith("c:")) return and(eq(s.activities.contactId, v), isNull(s.activities.groupKey))!;
   if (key.startsWith("m:")) return eq(s.activities.id, v);
   return and(or(ilike(s.activities.fromAddress, like), ilike(s.activities.toAddress, like)), exact)!;
 }
 
 /** Same rule in TypeScript (tests and labels). */
-export function conversationKey(m: { id: string; contactId: string | null; type: string; direction: string | null; fromAddress: string | null; toAddress: string | null }): string {
+export function conversationKey(m: { id: string; contactId: string | null; type: string; direction: string | null; fromAddress: string | null; toAddress: string | null; groupKey?: string | null }): string {
+  if (m.groupKey) return `g:${m.groupKey}`;
   if (m.contactId) return `c:${m.contactId}`;
   const cp = ((m.direction === "INBOUND" ? m.fromAddress : (m.toAddress ?? "").split(",")[0]) ?? "").trim().toLowerCase();
   if ((m.type === "SMS" || m.type === "CALL") && cp) return `p:${cp}`;

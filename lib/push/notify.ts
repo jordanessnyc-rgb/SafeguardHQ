@@ -19,7 +19,7 @@ const clip = (t: string | null | undefined, n: number) => {
  * leaves the CRM (CLAUDE.md rule 5).
  */
 export function inboundPayload(
-  a: Pick<typeof s.activities.$inferSelect, "id" | "type" | "direction" | "sensitive" | "airnycCaseId" | "contactId" | "fromAddress" | "toAddress" | "subject" | "body" | "callStatus" | "occurredAt">,
+  a: Pick<typeof s.activities.$inferSelect, "id" | "type" | "direction" | "sensitive" | "airnycCaseId" | "contactId" | "fromAddress" | "toAddress" | "subject" | "body" | "callStatus" | "occurredAt" | "groupKey">,
   contactName: string | null,
   now = new Date(),
 ): { kind: PushKind; payload: PushPayload; key: string } | null {
@@ -36,7 +36,7 @@ export function inboundPayload(
   const from = contactName || (a.fromAddress?.startsWith("+") ? formatPhone(a.fromAddress) : a.fromAddress?.match(/[^<>\s",]+@[^<>\s",]+/)?.[0]) || "Unknown sender";
   const url = `/inbox?ch=${phone ? "phone" : "email"}&c=${encodeURIComponent(key)}`;
   if (a.type === "CALL") return { kind, key, payload: { title: `Missed call from ${from}`, url, tag: a.id } };
-  if (a.type === "SMS") return { kind, key, payload: { title: `Text from ${from}`, body: clip(a.body, 140), url, tag: a.id } };
+  if (a.type === "SMS") return { kind, key, payload: { title: `${a.groupKey ? "Group text" : "Text"} from ${from}`, body: clip(a.body, 140), url, tag: a.id } };
   return { kind, key, payload: { title: `Email from ${from}`, body: clip(a.subject, 140) || "(no subject)", url, tag: a.id } };
 }
 

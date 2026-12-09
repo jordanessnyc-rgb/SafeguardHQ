@@ -372,6 +372,20 @@
       "when": 1796853752605,
       "tag": "0052_push_subscriptions_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796854326092,
+      "tag": "0053_activity_group_texts",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1796854327186,
+      "tag": "0054_group_texts_backfill",
+      "breakpoints": true
     }
   ]
 }

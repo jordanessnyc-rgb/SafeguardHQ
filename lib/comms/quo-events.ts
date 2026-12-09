@@ -52,6 +52,19 @@ function counterpart(event: QuoEvent, direction?: string): string | null {
   return toE164(ctx.recipientIdentifiers?.[0]);
 }
 
+/**
+ * Everyone in a text conversation except our own lines, when that is more than one person (a group
+ * text); otherwise null. `ownNumbers` is every line we have (a text can include two of ours); with
+ * none on file our own number can't be told from a participant, so nothing is called a group.
+ */
+export function groupOf(ctx: QuoContext | undefined, ownNumbers: string[]): { key: string; participants: string[] } | null {
+  if (!ctx || !ownNumbers.length) return null;
+  const own = new Set(ownNumbers.map((n) => toE164(n)));
+  const people = [...new Set([ctx.senderIdentifier, ...(ctx.recipientIdentifiers ?? [])].map((n) => toE164(n)).filter((n): n is string => Boolean(n) && !own.has(n)))].sort();
+  if (people.length < 2) return null;
+  return { key: ctx.conversationId ?? people.join(","), participants: people };
+}
+
 const ts = (v?: string | null) => (v ? new Date(v) : undefined);
 
 /** If the contact has exactly one open job, file the call/text under it too. */
@@ -108,6 +121,7 @@ async function onMessage(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
       : await findContactByPhone(conn, phone)
     : null;
   const sensitive = line?.lineKey === AIRNYC_LINE;
+  const group = line ? groupOf(event.data.context, (await conn.select({ number: s.phoneLines.number }).from(s.phoneLines)).map((l) => l.number)) : null;
   const text = [m.text ?? "", ...(m.media ?? []).map((x) => `[attachment] ${x.url}`)].filter(Boolean).join("\n");
   const status = event.type === "message.received" ? "received" : event.type.split(".")[1];
 
@@ -123,6 +137,8 @@ async function onMessage(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
     externalId: m.id,
     externalUrl: event.data.links?.quo,
     threadKey: event.data.context?.conversationId,
+    groupKey: group?.key,
+    groupParticipants: group?.participants,
     occurredAt: ts(m.createdAt) ?? new Date(),
     callStatus: status,
     // Inbound texts go through AI triage (SPEC §9.1); AIRnyc-line texts are sealed and never auto-sent to AI.
