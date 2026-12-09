@@ -26,7 +26,7 @@ import { triagePending } from "@/lib/ai/classify";
 import { extractPendingCalls } from "@/lib/ai/call-extract";
 import { driveFromEnv } from "@/lib/integrations/google-drive";
 import { quoFromEnv } from "@/lib/integrations/quo";
-import { mailSenderFromEnv, titanConfigFromEnv } from "@/lib/integrations/titan-mail";
+import { mailSenderFromEnv, titanConfigsFromEnv } from "@/lib/integrations/titan-mail";
 import { freshbooksFromEnv } from "@/lib/integrations/freshbooks";
 import { invoiceDeliveredJobs } from "@/lib/money/invoicing";
 import { runRequestedHistoryImport } from "@/lib/money/history";
@@ -157,12 +157,20 @@ async function main() {
   timers.push(every(60_000, "heartbeat", async () => {}));
   const abort = new AbortController();
 
-  const titan = titanConfigFromEnv();
-  if (titan) {
-    void runMailListener({ db: adminDb(), cfg: titan, storage: storageUploader(), drive: driveFromEnv() }, abort.signal);
+  // TITAN_USER first (it also sends), then each team member's own mailbox (TITAN_USER_2, _3, …).
+  const mailboxes = titanConfigsFromEnv();
+  if (mailboxes.length) {
     const quo = quoFromEnv();
     const startedAt = new Date();
-    timers.push(every(5 * 60_000, "mail-health", () => mailHealthCheck(adminDb(), titan.user, quo, new Date(), startedAt)));
+    const others = mailboxes.slice(1).map((c) => c.user);
+    mailboxes.forEach((cfg, i) => {
+      void runMailListener(
+        { db: adminDb(), cfg, storage: storageUploader(), drive: driveFromEnv(), primary: i === 0, otherMailboxes: i === 0 ? others : [] },
+        abort.signal,
+      );
+      timers.push(every(5 * 60_000, i === 0 ? "mail-health" : `mail-health ${cfg.user}`, () => mailHealthCheck(adminDb(), cfg.user, quo, new Date(), startedAt)));
+    });
+    console.log(`[mail] reading ${mailboxes.length} mailbox(es): ${mailboxes.map((c) => c.user).join(", ")}`);
   } else {
     console.log("[mail] TITAN_USER/TITAN_PASSWORD not set — email listener disabled");
   }

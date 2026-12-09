@@ -984,6 +984,40 @@ own ESS icon, opens full screen without browser bars, same sign-in and same data
 - Not done: push notifications, and App Store / Google Play listings (those need Apple and Google
   developer accounts and a store review; this app can be wrapped for them later without a rewrite).
 
+## 2026-12-07 — Team to-dos: a person's own groups instead of date buckets
+
+At the team's request, Team to-dos → By person → (a name) no longer splits into Overdue / Today / This
+week / Later / No due date. It shows that person's main list ("To-dos", most urgent first), then any
+groups added with "+ Add group" (like Boards: rename in place, delete with the trash — its to-dos go back
+to the main list), then Done. New table `todo_groups` (owner = profile) and `tasks.todo_group_id`
+(on delete set null); RLS: staff can manage any group (0050), same as the to-dos themselves.
+
+
+## 2026-12-09 — Website contact form emails become leads
+
+The ess-nyc.com site (built separately, not in a repo we can change) emails each contact-form submission
+to sales@ess-nyc.com, sent FROM sales@ with the subject "New Contact Form Submission - <service>". The
+IMAP ingest now treats those as inbound (not ESS-sent) and runs them through the same `acceptWebLead`
+path as the /api/leads POST: person + property + Lead job (source WEB_FORM) + task + Outbox draft
+(never auto-sent), tagged "New lead" and "Website contact". The email is filed under the person/job and
+marked handled. A form email without a name or an email/phone stays in the inbox. Parsing is
+label-based and forgiving (lib/mail/web-form.ts) since the site's email layout may change.
+
+## 2026-12-09 — Team members' own Titan mailboxes, read directly (no forwarding)
+
+Andrea asked for her and Jordan's own email in Messages → My inbox without setting up forwarding.
+The worker now reads every mailbox listed as `TITAN_USER` + `TITAN_USER_2…_9` (passwords
+`TITAN_PASSWORD_N`, Titan app passwords, worker only), each on its own IMAP connection, INBOX and the
+Sent folder (`TITAN_READ_SENT`, default on). Each folder keeps its own UID cursor in
+`mail_sync_state` and, as before, starts from "now" (no history import). Sent mail comes in as
+outbound because the sender is an ess-nyc.com address; mail the CRM sent itself is skipped by the
+existing Message-ID dedupe, and Sent-folder mail is never treated as a website form submission.
+Only `TITAN_USER` sends. Archive/Delete act in the mailbox a message was imported from
+(`channel_line`); the main mailbox handles everything else. Visibility is unchanged: everyone on the
+team sees these emails in the Team inbox (Andrea confirmed "Whole team"), and My inbox picks them up by
+the person's login address (lib/team/inbox.ts). The one-off HTML backfill stays on the main mailbox.
+Spec §6.3 assumed forwarding into one CRM mailbox; Titan app passwords (2FA on) make direct reads safe.
+
 ## 2026-12-09 — Messages header matches Today
 
 Jordan asked for Messages to match the Today page. The green header band is replaced by the same dark

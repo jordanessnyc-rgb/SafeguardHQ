@@ -66,7 +66,8 @@ export default async function CommsSettingsPage() {
             {d.mail.length === 0 && <div className="text-xs">Worker hasn&apos;t connected yet.</div>}
             {d.mail.map((m) => (
               <div key={m.mailbox + m.folder} className="text-xs">
-                {m.mailbox}: last OK {fmtDate(m.lastOkAt, true)}
+                {m.mailbox}
+                {m.folder !== "INBOX" && <> ({m.folder})</>}: last OK {fmtDate(m.lastOkAt, true)}
                 {m.lastError && <span className="block text-destructive">{m.lastError}</span>}
               </div>
             ))}
