@@ -172,7 +172,7 @@ export function MobileNav({ isOwner, ai, counts, name, role }: { isOwner: boolea
   const queue = counts.inbox; // unread emails + texts, as on the Messages page
   return (
     <>
-      <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-sidebar/95 px-4 py-2 backdrop-blur md:hidden">
+      <header className="sticky top-0 z-30 flex items-center gap-2 border-b bg-sidebar/95 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 backdrop-blur md:hidden">
         <Link href="/" className="flex items-center gap-2">
           <Image src="/ess-mark.png" alt="" width={28} height={28} priority className="size-7 shrink-0" />
           <span className="text-sm font-semibold">ESS CRM</span>

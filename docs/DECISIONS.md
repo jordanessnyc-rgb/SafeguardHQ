@@ -969,6 +969,21 @@ phones) with an "Are you sure?" prompt. It archives the task (`archived_at`) ins
 RLS lets only an owner hard-delete, archiving works for all staff, and every task list already hides
 archived tasks — and it stays recoverable.
 
+## 2026-12-09 — Installable phone app (home-screen app, not an App Store app)
+
+Jordan asked for a mobile app. The CRM is now installable from the browser ("Add to Home Screen"): its
+own ESS icon, opens full screen without browser bars, same sign-in and same data rules as the website.
+
+- `app/manifest.ts` (name, icons, standalone display, shortcuts to New job / Messages / Calendar),
+  `public/app-icon-192.png` and `-512.png`, Apple home-screen settings in `app/layout.tsx`.
+- `components/install-app.tsx`: a one-time card on phones. Android gets an Install button; iPhone has no
+  such button, so it shows the two taps in Safari. Hidden once installed or dismissed.
+- The phone top bar and bottom tabs leave room for the notch and the home bar.
+- **No offline mode, on purpose.** Nothing from the CRM is stored on the phone (pricing and AIRnyc data
+  stay on the server); with no signal the app shows the browser's offline page.
+- Not done: push notifications, and App Store / Google Play listings (those need Apple and Google
+  developer accounts and a store review; this app can be wrapped for them later without a rewrite).
+
 ## 2026-12-07 — Team to-dos: a person's own groups instead of date buckets
 
 At the team's request, Team to-dos → By person → (a name) no longer splits into Overdue / Today / This
