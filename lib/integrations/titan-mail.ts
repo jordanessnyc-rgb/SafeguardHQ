@@ -24,6 +24,8 @@ export type TitanConfig = {
   smtpSecure: boolean;
   sentFolder: string;
   appendToSent: boolean;
+  /** Also import this mailbox's Sent folder, so mail written in Titan/Outlook shows in the CRM. */
+  readSent: boolean;
   /** Local testing against a self-signed mail server (e.g. GreenMail). Never honoured in production. */
   allowSelfSigned: boolean;
 };
@@ -40,8 +42,32 @@ export function titanConfigFromEnv(env = process.env): TitanConfig | null {
     smtpSecure: env.TITAN_SMTP_SECURE ? env.TITAN_SMTP_SECURE === "true" : Number(env.TITAN_SMTP_PORT ?? 465) !== 587,
     sentFolder: env.TITAN_SENT_FOLDER ?? "Sent",
     appendToSent: (env.MAIL_APPEND_TO_SENT ?? "true") !== "false",
+    readSent: (env.TITAN_READ_SENT ?? "true") !== "false",
     allowSelfSigned: env.MAIL_ALLOW_SELF_SIGNED_FOR_LOCAL_TESTING === "true" && env.NODE_ENV !== "production",
   };
+}
+
+/** Highest N checked for TITAN_USER_N / TITAN_PASSWORD_N. */
+export const MAX_EXTRA_MAILBOXES = 9;
+
+/**
+ * Every mailbox the worker reads: TITAN_USER/TITAN_PASSWORD first (it also sends), then each team
+ * member's own mailbox as TITAN_USER_2/TITAN_PASSWORD_2 … TITAN_USER_9/TITAN_PASSWORD_9. Extra
+ * mailboxes share the host/port settings and are only read (never used to send). A pair with either
+ * half missing is skipped; a repeated address is read once.
+ */
+export function titanConfigsFromEnv(env = process.env): TitanConfig[] {
+  const primary = titanConfigFromEnv(env);
+  if (!primary) return [];
+  const out = [primary];
+  for (let n = 2; n <= MAX_EXTRA_MAILBOXES; n++) {
+    const user = env[`TITAN_USER_${n}`]?.trim();
+    const password = env[`TITAN_PASSWORD_${n}`];
+    if (!user || !password) continue;
+    if (out.some((c) => c.user.toLowerCase() === user.toLowerCase())) continue;
+    out.push({ ...primary, user, password });
+  }
+  return out;
 }
 
 export function imapClient(cfg: TitanConfig): ImapFlow {

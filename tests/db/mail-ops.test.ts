@@ -113,6 +113,26 @@ describe.skipIf(!hasTestDb)("mailbox ops + sending", () => {
     expect(await runMailboxOps(client, t.db, () => {})).toBe(0);
   });
 
+  it("each mailbox only archives messages it imported; the main mailbox takes the rest", async () => {
+    const when = new Date();
+    const mine = mid();
+    const main = mid();
+    const old = mid();
+    const { client, moves } = fakeImap([{ path: "INBOX", messages: [{ uid: 1, messageId: mine, date: when }, { uid: 2, messageId: main, date: when }, { uid: 3, messageId: old, date: when }] }]);
+    const a1 = await activity(mine, "archive", when);
+    const a2 = await activity(main, "archive", when);
+    const a3 = await activity(old, "archive", when);
+    await t.db.update(s.activities).set({ channelLine: "andrea@ess-nyc.com" }).where(eq(s.activities.id, a1.id));
+    await t.db.update(s.activities).set({ channelLine: "jordan@ess-nyc.com" }).where(eq(s.activities.id, a2.id));
+    // a3 has no mailbox recorded (imported before this was tracked) → main mailbox.
+    expect(await runMailboxOps(client, t.db, () => {}, { only: "andrea@ess-nyc.com" })).toBe(1);
+    expect(moves.map((m) => m.uid)).toEqual([1]);
+    expect((await rawOf(a2.id)).mailboxPending).toBeDefined();
+    expect(await runMailboxOps(client, t.db, () => {}, { exclude: ["andrea@ess-nyc.com"] })).toBe(2);
+    expect(moves.map((m) => m.uid).sort()).toEqual([1, 2, 3]);
+    expect(await rawOf(a3.id)).toMatchObject({ mailbox: { action: "archive", folder: "Archive" } });
+  });
+
   it("sends with Cc and job-document attachments, and refuses a pricing document unless the message is marked as pricing", async () => {
     const [job] = await t.db.insert(s.jobs).values({ title: "Attach test", serviceCode: "MOLD_ASSESS", pipelineKey: "INSPECTION", stage: "QUALIFIED" }).returning();
     const [doc] = await t.db.insert(s.documents).values({ jobId: job.id, kind: "REPORT", title: "Report", storageBucket: "documents", storagePath: `${job.id}/report.pdf` }).returning();

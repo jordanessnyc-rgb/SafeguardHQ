@@ -5,11 +5,11 @@ import { eq } from "drizzle-orm";
 import MailComposer from "nodemailer/lib/mail-composer";
 import type { ImapFlow } from "imapflow";
 import * as s from "@/db/schema";
-import { backfillEmailHtml, loadState, processNew } from "@/worker/mail";
+import { backfillEmailHtml, loadState, processNew, processSent } from "@/worker/mail";
 import { mailHealthCheck } from "@/worker/health";
 import { hasTestDb, setupTestDb, type TestDb } from "../helpers/db";
 
-const cfg = { user: "crm@ess-nyc.com", password: "x", imapHost: "h", imapPort: 993, smtpHost: "h", smtpPort: 465, smtpSecure: true, sentFolder: "Sent", appendToSent: false, allowSelfSigned: false };
+const cfg = { user: "crm@ess-nyc.com", password: "x", imapHost: "h", imapPort: 993, smtpHost: "h", smtpPort: 465, smtpSecure: true, sentFolder: "Sent", appendToSent: false, readSent: true, allowSelfSigned: false };
 const mail = (n: number) =>
   new MailComposer({ from: `p${n}@example.com`, to: cfg.user, subject: `hello ${n}`, text: "hi", messageId: `<w${n}@test>` }).compile().build();
 
@@ -141,5 +141,44 @@ describe.skipIf(!hasTestDb)("worker mail loop", () => {
     expect(rows.get(gone.id)!.bodyHtml).toBeNull();
     expect(rows.get(airnyc.id)!.bodyHtml).toBeNull();
     expect(rows.get(airnyc.id)!.raw).not.toHaveProperty("email");
+  });
+});
+
+describe.skipIf(!hasTestDb)("a team member's own mailbox: Sent folder", () => {
+  let t: TestDb;
+  const andrea = { ...cfg, user: "andrea@ess-nyc.com" };
+  const deps = () => ({ db: t.db, cfg: andrea, storage: { upload: async () => undefined }, drive: null, primary: false });
+  const sentMail = (n: number, subject = `quote ${n}`) =>
+    new MailComposer({ from: andrea.user, to: `client${n}@example.com`, subject, text: "Name: Pat\nEmail: pat@example.com\nPhone: 7185550100", messageId: `<s${n}@test>` }).compile().build();
+  beforeAll(async () => {
+    process.env.AIRNYC_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+    t = await setupTestDb();
+  });
+  afterAll(async () => t?.close());
+
+  it("imports mail she wrote in Titan as outbound, with its own cursor, and never as a website lead", async () => {
+    const opened: string[] = [];
+    const client = (uidNext: number, msgs: { uid: number; source: Buffer }[]) => {
+      const c = fakeImap(BigInt(3), uidNext, msgs) as unknown as { mailbox: Record<string, unknown>; mailboxOpen: unknown };
+      c.mailbox.path = "INBOX";
+      c.mailboxOpen = vi.fn(async (p: string) => void (opened.push(p), (c.mailbox.path = p)));
+      return c as unknown as ImapFlow;
+    };
+    expect(await processSent(client(11, [{ uid: 10, source: await sentMail(10) }]), deps())).toBe(0); // starts from now
+    const msgs = [
+      { uid: 10, source: await sentMail(10) },
+      { uid: 11, source: await sentMail(11) },
+      { uid: 12, source: await sentMail(12, "FW: New Contact Form Submission - Mold") },
+    ];
+    expect(await processSent(client(13, msgs), deps())).toBe(2);
+    expect(opened.slice(-2)).toEqual(["Sent", "INBOX"]); // back on INBOX for IDLE
+    expect(await loadState(t.db, andrea.user, "Sent")).toMatchObject({ lastUid: 12 });
+    expect(await loadState(t.db, andrea.user)).toBeUndefined(); // INBOX cursor untouched
+    const acts = await t.db.select().from(s.activities);
+    expect(acts.map((a) => [a.externalId, a.type, a.direction, a.channelLine]).sort()).toEqual([
+      ["<s11@test>", "EMAIL_OUT", "OUTBOUND", andrea.user],
+      ["<s12@test>", "EMAIL_OUT", "OUTBOUND", andrea.user],
+    ]);
+    expect(await t.db.select().from(s.jobs)).toHaveLength(0);
   });
 });

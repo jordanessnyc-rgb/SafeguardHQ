@@ -149,7 +149,7 @@ describe("message templates", () => {
   });
 });
 
-import { titanConfigFromEnv } from "@/lib/integrations/titan-mail";
+import { titanConfigFromEnv, titanConfigsFromEnv } from "@/lib/integrations/titan-mail";
 
 describe("Titan config", () => {
   const base = { TITAN_USER: "crm@ess-nyc.com", TITAN_PASSWORD: "x" };
@@ -166,6 +166,23 @@ describe("Titan config", () => {
   });
   it("is disabled without credentials", () => {
     expect(titanConfigFromEnv({} as unknown as NodeJS.ProcessEnv)).toBeNull();
+    expect(titanConfigsFromEnv({ TITAN_USER_2: "a@ess-nyc.com", TITAN_PASSWORD_2: "y" } as unknown as NodeJS.ProcessEnv)).toEqual([]);
+  });
+  it("adds each team member's own mailbox (TITAN_USER_N / TITAN_PASSWORD_N), main one first", () => {
+    const cfgs = titanConfigsFromEnv({
+      ...base,
+      TITAN_IMAP_HOST: "imap.example",
+      TITAN_USER_2: "andrea@ess-nyc.com",
+      TITAN_PASSWORD_2: "a",
+      TITAN_USER_3: "nopass@ess-nyc.com",
+      TITAN_USER_4: "CRM@ess-nyc.com",
+      TITAN_PASSWORD_4: "dup",
+      TITAN_USER_9: "ruvie@ess-nyc.com",
+      TITAN_PASSWORD_9: "r",
+    } as unknown as NodeJS.ProcessEnv);
+    expect(cfgs.map((c) => c.user)).toEqual(["crm@ess-nyc.com", "andrea@ess-nyc.com", "ruvie@ess-nyc.com"]);
+    expect(cfgs[1]).toMatchObject({ password: "a", imapHost: "imap.example", readSent: true });
+    expect(titanConfigFromEnv({ ...base, TITAN_READ_SENT: "false" } as unknown as NodeJS.ProcessEnv)?.readSent).toBe(false);
   });
 });
 
