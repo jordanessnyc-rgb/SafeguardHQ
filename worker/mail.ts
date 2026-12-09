@@ -15,26 +15,55 @@ import { runMailboxOps } from "./mail-ops";
 
 const FOLDER = "INBOX";
 
-type Deps = { db: Db; cfg: TitanConfig; storage: Uploader; drive: DriveUploader | null; log?: (...a: unknown[]) => void };
+type Deps = {
+  db: Db;
+  cfg: TitanConfig;
+  storage: Uploader;
+  drive: DriveUploader | null;
+  log?: (...a: unknown[]) => void;
+  /**
+   * The first mailbox (TITAN_USER). Only it runs the one-off HTML backfill, and it also carries out
+   * archive/delete for messages not imported from a team member's own mailbox (`otherMailboxes`).
+   * Defaults to true so a single-mailbox setup behaves as before.
+   */
+  primary?: boolean;
+  otherMailboxes?: string[];
+};
 
-async function saveState(db: Db, mailbox: string, patch: Partial<typeof s.mailSyncState.$inferInsert>) {
+async function saveState(db: Db, mailbox: string, patch: Partial<typeof s.mailSyncState.$inferInsert>, folder = FOLDER) {
   await db
     .insert(s.mailSyncState)
-    .values({ mailbox, folder: FOLDER, ...patch })
+    .values({ mailbox, folder, ...patch })
     .onConflictDoUpdate({ target: [s.mailSyncState.mailbox, s.mailSyncState.folder], set: { ...patch, updatedAt: new Date() } });
 }
 
-export async function loadState(db: Db, mailbox: string) {
-  const [row] = await db.select().from(s.mailSyncState).where(and(eq(s.mailSyncState.mailbox, mailbox), eq(s.mailSyncState.folder, FOLDER)));
+export async function loadState(db: Db, mailbox: string, folder = FOLDER) {
+  const [row] = await db.select().from(s.mailSyncState).where(and(eq(s.mailSyncState.mailbox, mailbox), eq(s.mailSyncState.folder, folder)));
   return row;
 }
 
-/** Fetch and ingest everything after the last processed UID. Serialized by the caller. */
-export async function processNew(client: ImapFlow, deps: Deps): Promise<number> {
+/** Fetch and ingest everything new in INBOX. Serialized by the caller. */
+export const processNew = (client: ImapFlow, deps: Deps): Promise<number> => processFolder(client, deps, FOLDER);
+
+/**
+ * Same for the mailbox's Sent folder: mail the person wrote in Titan or Outlook. Ingest sees an
+ * ess-nyc.com sender and files it as outbound; mail the CRM itself sent is already there (same
+ * Message-ID) and is skipped. Leaves INBOX selected again for IDLE.
+ */
+export async function processSent(client: ImapFlow, deps: Deps): Promise<number> {
+  try {
+    return await processFolder(client, deps, deps.cfg.sentFolder);
+  } finally {
+    if (client.mailbox && client.mailbox.path && client.mailbox.path !== FOLDER) await client.mailboxOpen(FOLDER);
+  }
+}
+
+/** Fetch and ingest everything after the folder's last processed UID. */
+async function processFolder(client: ImapFlow, deps: Deps, folder: string): Promise<number> {
   const { db, cfg } = deps;
-  const state = await loadState(db, cfg.user);
-  // Another folder may be selected (the backfill visits them all); only INBOX's cursor is tracked here.
-  if (client.mailbox && client.mailbox.path && client.mailbox.path !== FOLDER) await client.mailboxOpen(FOLDER);
+  const state = await loadState(db, cfg.user, folder);
+  // Another folder may be selected (the backfill visits them all); each folder keeps its own cursor.
+  if (client.mailbox && client.mailbox.path && client.mailbox.path !== folder) await client.mailboxOpen(folder);
   const mailbox = client.mailbox;
   if (!mailbox) return 0;
   const uidValidity = String(mailbox.uidValidity);
@@ -43,11 +72,11 @@ export async function processNew(client: ImapFlow, deps: Deps): Promise<number> 
     // First run or the server renumbered the folder: start from "now" rather than re-importing
     // the whole inbox (Message-ID dedupe would catch repeats, but it would re-upload attachments).
     lastUid = Math.max(0, (mailbox.uidNext ?? 1) - 1);
-    await saveState(db, cfg.user, { uidValidity, lastUid });
+    await saveState(db, cfg.user, { uidValidity, lastUid }, folder);
     return 0;
   }
   // Collect first: running IMAP commands inside a fetch loop deadlocks (imapflow docs).
-  const lock = await client.getMailboxLock(FOLDER);
+  const lock = await client.getMailboxLock(folder);
   let messages: Awaited<ReturnType<ImapFlow["fetchAll"]>>;
   try {
     messages = (await client.fetchAll(`${lastUid + 1}:*`, { uid: true, source: true }, { uid: true })).filter((m) => m.uid > lastUid);
@@ -57,24 +86,24 @@ export async function processNew(client: ImapFlow, deps: Deps): Promise<number> 
   let n = 0;
   if (messages.length === 0) {
     // A successful empty poll still proves the mailbox is reachable (health check reads lastOkAt).
-    await saveState(db, cfg.user, { lastOkAt: new Date(), lastError: null });
+    await saveState(db, cfg.user, { lastOkAt: new Date(), lastError: null }, folder);
     return 0;
   }
   for (const msg of messages.sort((a, b) => a.uid - b.uid)) {
     try {
-      await db.transaction((tx) => ingestEmail(tx, msg.source as Buffer, { mailbox: cfg.user, storage: deps.storage, drive: deps.drive }));
+      await db.transaction((tx) => ingestEmail(tx, msg.source as Buffer, { mailbox: cfg.user, storage: deps.storage, drive: deps.drive, sent: folder !== FOLDER }));
       n++;
     } catch (e) {
       // Don't let one bad message wedge the mailbox: record it, tell a human, move on.
       deps.log?.("[mail] ingest failed for UID", msg.uid, (e as Error).message);
       await db.insert(s.tasks).values({
-        title: `An email couldn't be imported (UID ${msg.uid})`,
-        description: `Error: ${(e as Error).message.slice(0, 500)}. Check the crm@ mailbox in Titan.`,
+        title: `An email couldn't be imported (${cfg.user} ${folder}, UID ${msg.uid})`,
+        description: `Error: ${(e as Error).message.slice(0, 500)}. Check the ${cfg.user} mailbox in Titan.`,
         source: "SYSTEM_RULE",
       });
     }
     lastUid = msg.uid;
-    await saveState(db, cfg.user, { lastUid, lastOkAt: new Date(), lastError: null });
+    await saveState(db, cfg.user, { lastUid, lastOkAt: new Date(), lastError: null }, folder);
   }
   return n;
 }
@@ -175,8 +204,15 @@ export async function runMailListener(deps: Deps, signal?: AbortSignal): Promise
       // connection is free, and a long-held lock kept it from ever idling (new mail then waited for
       // the next poll). Each fetch takes the lock briefly instead (see processNew).
       await client.mailboxOpen(FOLDER);
+      const primary = deps.primary ?? true;
+      const sent = () =>
+        deps.cfg.readSent
+          ? processSent(client, deps).catch((e) => log(`[mail] ${deps.cfg.user} ${deps.cfg.sentFolder}:`, (e as Error).message))
+          : undefined;
       let chain: Promise<unknown> = processNew(client, deps)
+        .then(sent)
         .then(async () => {
+          if (!primary) return;
           // Older imports: HTML + sender names, a batch at a time until none are left.
           for (let i = 0; i < 20; i++) {
             if (!(await backfillEmailHtml(client, deps))) break;
@@ -186,8 +222,9 @@ export async function runMailListener(deps: Deps, signal?: AbortSignal): Promise
       const kick = () => {
         chain = chain
           .then(() => processNew(client, deps))
+          .then(sent)
           // Archive/delete/restore asked for in the CRM, carried out here where IMAP works.
-          .then(() => runMailboxOps(client, deps.db, log))
+          .then(() => runMailboxOps(client, deps.db, log, primary ? { exclude: deps.otherMailboxes ?? [] } : { only: deps.cfg.user }))
           .catch((e) => log("[mail] process error", (e as Error).message));
       };
       client.on("exists", kick);

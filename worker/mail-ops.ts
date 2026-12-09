@@ -4,7 +4,7 @@
  * known-good IMAP connection, and records the outcome on the same row. Titan ignores SEARCH HEADER
  * Message-ID, so the message is found by listing envelopes around its date (same as the backfill).
  */
-import { and, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import type { ImapFlow } from "imapflow";
 import { schema as s, type Db } from "@/lib/db";
@@ -53,12 +53,25 @@ export async function locateMessage(client: ImapFlow, messageId: string, around:
   return null;
 }
 
+/**
+ * Which messages this connection acts on, by the mailbox they were imported from (`channel_line`):
+ * a team member's own mailbox handles `only` its own; the main mailbox handles everything else
+ * (`exclude` = the team members' mailboxes; older rows with no mailbox recorded included).
+ */
+export type MailboxScope = { only: string } | { exclude: string[] };
+function scopeSql(scope?: MailboxScope): SQL | undefined {
+  if (!scope) return undefined;
+  if ("only" in scope) return eq(s.activities.channelLine, scope.only);
+  if (!scope.exclude.length) return undefined;
+  return or(isNull(s.activities.channelLine), notInArray(s.activities.channelLine, scope.exclude));
+}
+
 /** Runs every pending mailbox op once. Returns how many were attempted. */
-export async function runMailboxOps(client: ImapFlow, db: Db, log: (...a: unknown[]) => void = console.log): Promise<number> {
+export async function runMailboxOps(client: ImapFlow, db: Db, log: (...a: unknown[]) => void = console.log, scope?: MailboxScope): Promise<number> {
   const rows = await db
     .select({ id: s.activities.id, messageId: s.activities.externalId, occurredAt: s.activities.occurredAt, raw: s.activities.raw })
     .from(s.activities)
-    .where(and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT"]), isNotNull(s.activities.externalId), sql`${s.activities.raw} ? 'mailboxPending'`))
+    .where(and(inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT"]), isNotNull(s.activities.externalId), sql`${s.activities.raw} ? 'mailboxPending'`, scopeSql(scope)))
     .limit(20);
   for (const r of rows) {
     const base = (r.raw ?? {}) as Record<string, unknown>;

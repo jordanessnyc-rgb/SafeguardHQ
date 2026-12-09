@@ -1002,3 +1002,19 @@ path as the /api/leads POST: person + property + Lead job (source WEB_FORM) + ta
 (never auto-sent), tagged "New lead" and "Website contact". The email is filed under the person/job and
 marked handled. A form email without a name or an email/phone stays in the inbox. Parsing is
 label-based and forgiving (lib/mail/web-form.ts) since the site's email layout may change.
+
+## 2026-12-09 — Team members' own Titan mailboxes, read directly (no forwarding)
+
+Andrea asked for her and Jordan's own email in Messages → My inbox without setting up forwarding.
+The worker now reads every mailbox listed as `TITAN_USER` + `TITAN_USER_2…_9` (passwords
+`TITAN_PASSWORD_N`, Titan app passwords, worker only), each on its own IMAP connection, INBOX and the
+Sent folder (`TITAN_READ_SENT`, default on). Each folder keeps its own UID cursor in
+`mail_sync_state` and, as before, starts from "now" (no history import). Sent mail comes in as
+outbound because the sender is an ess-nyc.com address; mail the CRM sent itself is skipped by the
+existing Message-ID dedupe, and Sent-folder mail is never treated as a website form submission.
+Only `TITAN_USER` sends. Archive/Delete act in the mailbox a message was imported from
+(`channel_line`); the main mailbox handles everything else. Visibility is unchanged: everyone on the
+team sees these emails in the Team inbox (Andrea confirmed "Whole team"), and My inbox picks them up by
+the person's login address (lib/team/inbox.ts). The one-off HTML backfill stays on the main mailbox.
+Spec §6.3 assumed forwarding into one CRM mailbox; Titan app passwords (2FA on) make direct reads safe.
+

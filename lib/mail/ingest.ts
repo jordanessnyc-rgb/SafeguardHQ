@@ -51,7 +51,14 @@ const refsOf = (m: ParsedMail): string[] =>
 export async function ingestEmail(
   conn: Conn,
   raw: Buffer,
-  opts: { mailbox: string; storage: Uploader; drive?: DriveUploader | null; now?: Date },
+  opts: {
+    mailbox: string;
+    storage: Uploader;
+    drive?: DriveUploader | null;
+    now?: Date;
+    /** Imported from the mailbox's Sent folder: never treated as a website form submission. */
+    sent?: boolean;
+  },
 ): Promise<IngestResult> {
   const m = await simpleParser(raw);
   const messageId = m.messageId ?? `<sha256-${createHash("sha256").update(raw).digest("hex")}@local>`;
@@ -67,7 +74,7 @@ export async function ingestEmail(
   const toList = (Array.isArray(m.to) ? m.to : m.to ? [m.to] : []).flatMap((a) => a.value.map((v) => v.address?.toLowerCase())).filter(Boolean) as string[];
   const subject = m.subject ?? "";
   // The website's contact form emails sales@ from sales@: that's a lead coming in, not an ESS-sent email.
-  const webForm = isWebFormEmail(from, subject);
+  const webForm = !opts.sent && isWebFormEmail(from, subject);
   const outbound = OWN_DOMAINS.includes(domainOf(from) ?? "") && !webForm;
   const counterpart = outbound ? (toList.find((a) => !OWN_DOMAINS.includes(domainOf(a) ?? "")) ?? toList[0]) : from;
   const text = (m.text ?? "").slice(0, 200_000);
