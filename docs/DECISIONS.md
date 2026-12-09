@@ -1018,3 +1018,9 @@ team sees these emails in the Team inbox (Andrea confirmed "Whole team"), and My
 the person's login address (lib/team/inbox.ts). The one-off HTML backfill stays on the main mailbox.
 Spec §6.3 assumed forwarding into one CRM mailbox; Titan app passwords (2FA on) make direct reads safe.
 
+## 2026-12-09 — Messages header matches Today
+
+Jordan asked for Messages to match the Today page. The green header band is replaced by the same dark
+summary card (title, description, New button) with the counts as white cards beside it. Looks only;
+`components/inbox/messages-header.tsx`, used by conversations, the filing boxes and Drafts & approvals.
+

@@ -805,8 +805,8 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
 /** The default Messages view: one conversation per person/company, chat thread in the middle, client on the right. */
 type SearchParams = Awaited<PageProps<"/inbox">["searchParams"]>;
 const OUT_CHANNEL = { email: "EMAIL", phone: "SMS" } as const;
-/** The New button sits on the green header band, so it is white. */
-const NEW_BUTTON = "bg-white text-[#146432] shadow-card hover:bg-white/90";
+/** The New button sits on the dark summary card, so it is white. */
+const NEW_BUTTON = "rounded-full bg-white px-4 text-[#0c1f14] hover:bg-white/90";
 const NEW_MESSAGE = { email: { label: "New email", initial: { channel: "EMAIL" as const } }, phone: { label: "New text", initial: { channel: "SMS" as const } } };
 
 /**

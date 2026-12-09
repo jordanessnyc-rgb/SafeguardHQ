@@ -1,30 +1,5 @@
 /** Decorative line art for Messages. Purely visual: every piece is aria-hidden. */
 
-/** Faint white doodles (envelope, speech bubbles, paper plane) for the green header band. */
-export function HeroArt({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden viewBox="0 0 640 140" preserveAspectRatio="xMaxYMid slice" className={className} fill="none" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="560" cy="20" r="120" fill="white" fillOpacity="0.05" stroke="none" />
-      <circle cx="330" cy="150" r="90" fill="white" fillOpacity="0.04" stroke="none" />
-      <g opacity="0.14">
-        {/* paper plane and its trail */}
-        <path d="M40 112c60-34 120-38 176-14s96 14 132-22" strokeDasharray="2 7" />
-        <path d="M352 58l44-18-16 44-10-16z M370 68l26-28" />
-        {/* envelope */}
-        <rect x="452" y="34" width="84" height="58" rx="8" />
-        <path d="M454 40l40 30 40-30" />
-        {/* speech bubbles */}
-        <path d="M574 78h44a8 8 0 0 1 8 8v20a8 8 0 0 1-8 8h-26l-12 10v-10h-6a8 8 0 0 1-8-8V86a8 8 0 0 1 8-8z" />
-        <path d="M586 96h20" />
-        <path d="M226 22h34a7 7 0 0 1 7 7v14a7 7 0 0 1-7 7h-6v8l-10-8h-18a7 7 0 0 1-7-7V29a7 7 0 0 1 7-7z" />
-        <circle cx="234" cy="36" r="1" /><circle cx="243" cy="36" r="1" /><circle cx="252" cy="36" r="1" />
-        {/* leaf */}
-        <path d="M120 30c18-10 34-6 40 8-16 10-32 8-40-8z M120 30c14 4 26 6 40 8" />
-      </g>
-    </svg>
-  );
-}
-
 /** Shown in the middle pane until a conversation is picked. */
 export function EmptyThreadArt({ className }: { className?: string }) {
   return (
