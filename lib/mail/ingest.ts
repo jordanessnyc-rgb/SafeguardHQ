@@ -15,6 +15,7 @@ import { findContactByEmail } from "@/lib/comms/contacts";
 import { AIRNYC_CASE_ID_RE, sealContent } from "@/lib/comms/sensitive";
 import { applyAngiLead, isAngiLead, type AngiOutcome } from "./angi";
 import { applyEmslResults, isEmslReportFile, isLikelyEmsl } from "./emsl";
+import { applyWebFormEmail, isWebFormEmail, type WebFormOutcome } from "./web-form";
 import { emailHeaders, emailHtml, emailMeta } from "./meta";
 import { JOB_NUMBER_RE } from "./patterns";
 
@@ -37,6 +38,7 @@ export type IngestResult = {
   sensitive?: boolean;
   emsl?: { matchedSamples: number; jobIds: string[] };
   angi?: AngiOutcome;
+  webForm?: WebFormOutcome;
 };
 
 export const OWN_DOMAINS = ["ess-nyc.com", "gasproinspectors.com"];
@@ -63,9 +65,11 @@ export async function ingestEmail(
 
   const from = m.from?.value[0]?.address?.toLowerCase() ?? null;
   const toList = (Array.isArray(m.to) ? m.to : m.to ? [m.to] : []).flatMap((a) => a.value.map((v) => v.address?.toLowerCase())).filter(Boolean) as string[];
-  const outbound = OWN_DOMAINS.includes(domainOf(from) ?? "");
-  const counterpart = outbound ? (toList.find((a) => !OWN_DOMAINS.includes(domainOf(a) ?? "")) ?? toList[0]) : from;
   const subject = m.subject ?? "";
+  // The website's contact form emails sales@ from sales@: that's a lead coming in, not an ESS-sent email.
+  const webForm = isWebFormEmail(from, subject);
+  const outbound = OWN_DOMAINS.includes(domainOf(from) ?? "") && !webForm;
+  const counterpart = outbound ? (toList.find((a) => !OWN_DOMAINS.includes(domainOf(a) ?? "")) ?? toList[0]) : from;
   const text = (m.text ?? "").slice(0, 200_000);
   const haystack = `${subject}\n${text}`;
   const [cfg] = await conn.select().from(s.settings);
@@ -222,6 +226,12 @@ export async function ingestEmail(
     result.angi = await applyAngiLead(conn, { activityId: activity.id, subject, text, html: typeof m.html === "string" ? m.html : "", now: opts.now });
     result.jobId = result.angi.jobId;
     result.contactId = result.contactId ?? result.angi.contactId;
+  }
+  // Website contact form → Lead (lib/mail/web-form.ts).
+  if (webForm && !sensitive) {
+    result.webForm = await applyWebFormEmail(conn, { activityId: activity.id, subject, text, now: opts.now });
+    if ("jobId" in result.webForm && result.webForm.jobId) result.jobId = result.webForm.jobId;
+    if ("contactId" in result.webForm && result.webForm.contactId) result.contactId = result.webForm.contactId;
   }
   return result;
 }

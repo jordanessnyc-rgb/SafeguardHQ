@@ -5,7 +5,7 @@
  */
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { schema as s, type Db } from "@/lib/db";
+import { schema as s, type Db, type Tx } from "@/lib/db";
 import { createDraft } from "@/lib/comms/outbound";
 import { findContactByPhone } from "@/lib/comms/contacts";
 import { BRAND_INFO, renderTemplate } from "@/lib/comms/templates";
@@ -28,7 +28,7 @@ export const WebLeadSchema = z
   .refine((v) => v.email || (v.phone && toE164(v.phone)), { message: "An email or a valid phone number is required." });
 export type WebLead = z.infer<typeof WebLeadSchema>;
 
-export async function campaignForSlug(db: Db, slug: string | undefined | null) {
+export async function campaignForSlug(db: Db | Tx, slug: string | undefined | null) {
   if (!slug) return null;
   const [c] = await db.select().from(s.campaigns).where(and(sql`lower(${s.campaigns.tracking} ->> 'qrSlug') = ${slug.trim().toLowerCase()}`, isNull(s.campaigns.archivedAt)));
   return c ?? null;
@@ -42,7 +42,7 @@ export async function campaignForQuoNumber(db: Db, e164: string | null | undefin
 
 export type LeadOutcome = { status: "created" | "duplicate" | "spam"; contactId?: string; jobId?: string };
 
-export async function acceptWebLead(db: Db, input: WebLead, opts: { fetch?: Fetch; now?: Date } = {}): Promise<LeadOutcome> {
+export async function acceptWebLead(db: Db | Tx, input: WebLead, opts: { fetch?: Fetch; now?: Date } = {}): Promise<LeadOutcome> {
   if (input.website) return { status: "spam" };
   const now = opts.now ?? new Date();
   const email = input.email?.toLowerCase();
