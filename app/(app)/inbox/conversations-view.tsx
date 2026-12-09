@@ -158,7 +158,7 @@ export function ConversationsView(p: ConversationsViewProps) {
     <>
       {/* On a phone, an open conversation gets the whole screen. */}
       <div className={cn(selected && "hidden lg:block")}>{p.header}</div>
-      <div className="panel grid overflow-hidden lg:h-[calc(100dvh-13.25rem)] lg:min-h-[30rem] lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)_19rem]">
+      <div className="panel grid overflow-hidden rounded-3xl lg:h-[calc(100dvh-14.5rem)] lg:min-h-[30rem] lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)_19rem]">
         {/* ---------- conversation list ---------- */}
         <nav aria-label="Conversations" className={cn("flex min-h-0 min-w-0 flex-col border-r border-border/70 bg-muted/30", selected && "hidden lg:flex")}>
           <div className="space-y-2.5 px-3 pt-3">

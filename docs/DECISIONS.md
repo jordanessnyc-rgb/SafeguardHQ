@@ -984,3 +984,9 @@ own ESS icon, opens full screen without browser bars, same sign-in and same data
 - Not done: push notifications, and App Store / Google Play listings (those need Apple and Google
   developer accounts and a store review; this app can be wrapped for them later without a rewrite).
 
+## 2026-12-09 — Messages header matches Today
+
+Jordan asked for Messages to match the Today page. The green header band is replaced by the same dark
+summary card (title, description, New button) with the counts as white cards beside it. Looks only;
+`components/inbox/messages-header.tsx`, used by conversations, the filing boxes and Drafts & approvals.
+
