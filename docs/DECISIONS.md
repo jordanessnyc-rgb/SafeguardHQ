@@ -984,3 +984,13 @@ own ESS icon, opens full screen without browser bars, same sign-in and same data
 - Not done: push notifications, and App Store / Google Play listings (those need Apple and Google
   developer accounts and a store review; this app can be wrapped for them later without a rewrite).
 
+
+## 2026-12-09 — Website contact form emails become leads
+
+The ess-nyc.com site (built separately, not in a repo we can change) emails each contact-form submission
+to sales@ess-nyc.com, sent FROM sales@ with the subject "New Contact Form Submission - <service>". The
+IMAP ingest now treats those as inbound (not ESS-sent) and runs them through the same `acceptWebLead`
+path as the /api/leads POST: person + property + Lead job (source WEB_FORM) + task + Outbox draft
+(never auto-sent), tagged "New lead" and "Website contact". The email is filed under the person/job and
+marked handled. A form email without a name or an email/phone stays in the inbox. Parsing is
+label-based and forgiving (lib/mail/web-form.ts) since the site's email layout may change.
