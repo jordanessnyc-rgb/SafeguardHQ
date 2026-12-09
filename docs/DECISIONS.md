@@ -984,6 +984,14 @@ own ESS icon, opens full screen without browser bars, same sign-in and same data
 - Not done: push notifications, and App Store / Google Play listings (those need Apple and Google
   developer accounts and a store review; this app can be wrapped for them later without a rewrite).
 
+## 2026-12-07 — Team to-dos: a person's own groups instead of date buckets
+
+At the team's request, Team to-dos → By person → (a name) no longer splits into Overdue / Today / This
+week / Later / No due date. It shows that person's main list ("To-dos", most urgent first), then any
+groups added with "+ Add group" (like Boards: rename in place, delete with the trash — its to-dos go back
+to the main list), then Done. New table `todo_groups` (owner = profile) and `tasks.todo_group_id`
+(on delete set null); RLS: staff can manage any group (0050), same as the to-dos themselves.
+
 
 ## 2026-12-09 — Website contact form emails become leads
 
