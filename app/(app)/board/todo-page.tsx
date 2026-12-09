@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FEATURES } from "@/lib/features";
 import { PageHeader } from "@/components/page-header";
 import { requireStaff } from "@/lib/auth/session";
-import { columnsBoard, GROUP_BY, groupBoard, loadBoard, type BoardKind, type GroupBy } from "@/lib/tasks/board";
+import { columnsBoard, GROUP_BY, groupBoard, loadBoard, personBoard, type BoardKind, type GroupBy } from "@/lib/tasks/board";
 import { cn } from "@/lib/utils";
 import { BoardView, ColumnsView } from "./board-view";
 
@@ -13,8 +13,8 @@ const GROUP_LABEL: Record<GroupBy, string> = { status: "Status", person: "Person
  * everything except violation outreach; Violation outreach shows only those (and has no "+ Add item",
  * since a hand-added item wouldn't belong there).
  *
- * Team to-dos only: "By person" shows a button per person — pick one to see just their to-dos (by due
- * date), or "Everyone" for all of them grouped by person. "By due date" is one column per person, most
+ * Team to-dos only: "By person" shows a button per person — pick one to see just their list (plus any
+ * groups they added, like Boards), or "Everyone" for all of them grouped by person. "By due date" is one column per person, most
  * urgent first.
  */
 export async function TodoBoardPage({ kind, path, title, description, searchParams }: {
@@ -29,7 +29,7 @@ export async function TodoBoardPage({ kind, path, title, description, searchPara
   const by: GroupBy = GROUP_BY.find((g) => g === sp.by) ?? (kind === "outreach" ? "due" : "status");
   const mine = sp.who === "me";
   const now = new Date();
-  const { items, staff } = await user.db((tx) => loadBoard(tx, { mine: mine ? user.id : undefined, kind }));
+  const { items, staff, todoGroups } = await user.db((tx) => loadBoard(tx, { mine: mine ? user.id : undefined, kind }));
   const people = mine ? staff.filter((p) => p.id === user.id) : staff;
   const personParam = typeof sp.person === "string" ? sp.person : undefined;
   const person = kind === "team" && by === "person" && !mine ? (personParam === "nobody" ? "nobody" : staff.find((p) => p.id === personParam)?.id) : undefined;
@@ -37,9 +37,7 @@ export async function TodoBoardPage({ kind, path, title, description, searchPara
   let groups = columns
     ? columnsBoard(items, people)
     : person
-      ? groupBoard(items.filter((i) => (person === "nobody" ? !i.assignee || !staff.some((p) => p.id === i.assignee) : i.assignee === person)), "due", people, now).map((g) =>
-          g.add ? { ...g, add: { ...g.add, assignee: person === "nobody" ? null : person } } : g,
-        )
+      ? personBoard(items.filter((i) => (person === "nobody" ? !i.assignee || !staff.some((p) => p.id === i.assignee) : i.assignee === person)), todoGroups, person === "nobody" ? null : person)
       : groupBoard(items, by, people, now);
   if (kind === "outreach") groups = groups.map(({ add: _add, ...g }) => g);
   const href = (o: { by?: GroupBy; who?: "me" | "all"; person?: string | null }) => {
@@ -87,7 +85,7 @@ export async function TodoBoardPage({ kind, path, title, description, searchPara
       {columns ? (
         <ColumnsView key={`cols-${mine}`} groups={groups} today={today} />
       ) : (
-        <BoardView key={`${by}-${mine}-${person ?? ""}`} groups={groups} staff={staff} today={today} />
+        <BoardView key={`${by}-${mine}-${person ?? ""}`} groups={groups} staff={staff} today={today} groupOwner={person && person !== "nobody" ? person : undefined} />
       )}
     </>
   );

@@ -775,9 +775,25 @@ export const tasks = pgTable(
     bidId: uuid("bid_id"),
     contactId: uuid("contact_id").references(() => contacts.id, { onDelete: "set null" }),
     propertyId: uuid("property_id").references(() => properties.id, { onDelete: "set null" }),
+    /** Team to-dos: the person's own group this to-do sits in (null = their main list). */
+    todoGroupId: uuid("todo_group_id").references((): AnyPgColumn => todoGroups.id, { onDelete: "set null" }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
   (t) => [index("tasks_open_idx").on(t.status, t.dueAt)],
+);
+
+/** Team to-dos → By person: groups a person makes for their own to-dos (like Boards groups). */
+export const todoGroups = pgTable(
+  "todo_groups",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerId: uuid("owner_id").notNull().references(() => profiles.userId, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("#579bfc"),
+    position: integer("position").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("todo_groups_owner_idx").on(t.ownerId, t.position)],
 );
 
 // ---------------------------------------------------------------------------

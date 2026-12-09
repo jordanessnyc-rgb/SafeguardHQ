@@ -29,6 +29,7 @@ export type BoardItem = {
   contactName: string | null;
   propertyId: string | null;
   propertyAddress: string | null;
+  groupId: string | null;
   sensitive: boolean;
   createdAt: Date;
 };
@@ -73,10 +74,15 @@ export async function loadBoard(tx: Tx, opts: { mine?: string; kind?: BoardKind 
     contactName: [first, last].filter(Boolean).join(" ") || null,
     propertyId: t.propertyId,
     propertyAddress: address,
+    groupId: t.todoGroupId,
     sensitive: Boolean(t.airnycCaseId),
     createdAt: t.createdAt,
   }));
-  return { items, staff: staff.map((p) => ({ id: p.id, name: p.name ?? p.email ?? "Team member" })) };
+  const todoGroups = await tx
+    .select({ id: s.todoGroups.id, ownerId: s.todoGroups.ownerId, name: s.todoGroups.name, color: s.todoGroups.color })
+    .from(s.todoGroups)
+    .orderBy(s.todoGroups.position, s.todoGroups.createdAt);
+  return { items, staff: staff.map((p) => ({ id: p.id, name: p.name ?? p.email ?? "Team member" })), todoGroups };
 }
 
 const nyDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
@@ -93,7 +99,17 @@ export function dueGroup(dueAt: Date | null, now: Date): "overdue" | "today" | "
 
 const PERSON_COLORS = ["#579bfc", "#a25ddc", "#e2445c", "#00c875", "#fdab3d", "#66ccff"];
 
-export type BoardGroup = { key: string; title: string; color: string; items: BoardItem[]; add?: { status?: BoardStatus; assignee?: string | null; dueInDays?: number } };
+export type TodoGroup = { id: string; ownerId: string; name: string; color: string };
+
+export type BoardGroup = {
+  key: string;
+  title: string;
+  color: string;
+  items: BoardItem[];
+  add?: { status?: BoardStatus; assignee?: string | null; dueInDays?: number; groupId?: string | null };
+  /** Set on a group someone made (rename / delete it). */
+  todoGroup?: TodoGroup;
+};
 
 /** Splits the items into Monday-style groups. Finished items always sit in their own last group. */
 export function groupBoard(items: BoardItem[], by: GroupBy, staff: { id: string; name: string }[], now: Date): BoardGroup[] {
@@ -135,4 +151,20 @@ export function columnsBoard(items: BoardItem[], staff: { id: string; name: stri
   const cols: BoardGroup[] = staff.map((p, k) => ({ key: p.id, title: p.name, color: PERSON_COLORS[k % PERSON_COLORS.length], items: open.filter((i) => i.assignee === p.id), add: { assignee: p.id } }));
   const nobody = open.filter((i) => !i.assignee || !staff.some((p) => p.id === i.assignee));
   return nobody.length ? [...cols, { key: "nobody", title: "Not assigned", color: "#7c8798", items: nobody, add: { assignee: null } }] : cols;
+}
+
+/**
+ * Team to-dos → By person → one person: their main list, then the groups they added (like Boards),
+ * then Done. No Overdue / Today / This week buckets; each list runs most urgent first.
+ */
+export function personBoard(items: BoardItem[], groups: TodoGroup[], personId: string | null): BoardGroup[] {
+  const mine = groups.filter((g) => g.ownerId === personId);
+  const open = items.filter((i) => i.status === "OPEN" || i.status === "IN_PROGRESS").sort(byUrgency);
+  const finished = items.filter((i) => i.status === "DONE" || i.status === "CANCELED");
+  const known = new Set(mine.map((g) => g.id));
+  return [
+    { key: "main", title: "To-dos", color: "#579bfc", items: open.filter((i) => !i.groupId || !known.has(i.groupId)), add: { assignee: personId, groupId: null } },
+    ...mine.map((g) => ({ key: g.id, title: g.name, color: g.color, items: open.filter((i) => i.groupId === g.id), add: { assignee: personId, groupId: g.id }, todoGroup: g })),
+    { key: "done", title: `Done (last ${DONE_DAYS} days)`, color: "#00a35c", items: finished },
+  ];
 }
