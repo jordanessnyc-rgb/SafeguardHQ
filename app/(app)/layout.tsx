@@ -1,6 +1,7 @@
 import { MobileNav, SideNav } from "@/components/app-nav";
 import { CommandPalette } from "@/components/command-palette";
 import { InstallApp } from "@/components/install-app";
+import { PushPrompt } from "@/components/push-settings";
 import { requireStaff } from "@/lib/auth/session";
 import { aiEnabled } from "@/lib/ai/enabled";
 import { navCounts } from "@/lib/nav-counts";
@@ -17,6 +18,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <MobileNav {...nav} />
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-8 md:py-7 md:pb-8">
           <InstallApp />
+          <PushPrompt />
           {children}
         </main>
       </div>

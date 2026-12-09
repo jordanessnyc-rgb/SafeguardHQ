@@ -188,3 +188,23 @@ Rotate the client secret before it expires (AIRnyc IT issues a new one; replace 
   `SENTRY_PROJECT` and `SENTRY_AUTH_TOKEN` on Vercel for readable stack traces.
 - Reports are scrubbed (no contact details, amounts, request bodies or replays). Don't turn on
   Session Replay in the Sentry dashboard.
+
+## Push notifications
+
+Push is off until three settings exist. Do this once:
+
+1. Generate a key pair on any computer: `npx web-push generate-vapid-keys`.
+2. Add all three settings to **both** the web app (Vercel → Settings → Environment Variables) and the
+   worker (Railway → Variables). The worker needs them because it is what imports email.
+   - `NEXT_PUBLIC_VAPID_PUBLIC_KEY` — the public key
+   - `VAPID_PRIVATE_KEY` — the private key (secret; never commit it)
+   - `VAPID_SUBJECT` — `mailto:sales@ess-nyc.com`
+3. Redeploy the web app (the public key is baked in at build time) and restart the worker.
+4. Run the database migrations (0051 and 0052) if your deploy doesn't do it automatically.
+5. Each person then clicks the bell in the menu and chooses **Turn on notifications**, on every device
+   they want them on. On an iPhone the CRM must first be on the home screen and opened from there.
+
+Changing the key pair later signs everyone out of push: each device has to turn it on again.
+If someone gets nothing: check the bell (it explains when the phone has notifications blocked), then
+**Send a test**. Devices live in `push_subscriptions`; `last_ok_at` is the last successful delivery.
+

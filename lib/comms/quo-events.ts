@@ -28,6 +28,8 @@ type Line = typeof s.phoneLines.$inferSelect;
 export type QuoOutcome = {
   handled: boolean;
   activityId?: string;
+  /** A new inbound text or a missed call: push it to the team after the transaction (lib/push/notify.ts). */
+  notify?: string;
   note?: string;
   /** Approved outbound messages to send AFTER the transaction commits (never send inside it). */
   toSend?: string[];
@@ -48,6 +50,19 @@ function counterpart(event: QuoEvent, direction?: string): string | null {
   if (ctx.participants?.external?.length) return toE164(ctx.participants.external[0]);
   if (direction === "incoming") return toE164(ctx.senderIdentifier);
   return toE164(ctx.recipientIdentifiers?.[0]);
+}
+
+/**
+ * Everyone in a text conversation except our own lines, when that is more than one person (a group
+ * text); otherwise null. `ownNumbers` is every line we have (a text can include two of ours); with
+ * none on file our own number can't be told from a participant, so nothing is called a group.
+ */
+export function groupOf(ctx: QuoContext | undefined, ownNumbers: string[]): { key: string; participants: string[] } | null {
+  if (!ctx || !ownNumbers.length) return null;
+  const own = new Set(ownNumbers.map((n) => toE164(n)));
+  const people = [...new Set([ctx.senderIdentifier, ...(ctx.recipientIdentifiers ?? [])].map((n) => toE164(n)).filter((n): n is string => Boolean(n) && !own.has(n)))].sort();
+  if (people.length < 2) return null;
+  return { key: ctx.conversationId ?? people.join(","), participants: people };
 }
 
 const ts = (v?: string | null) => (v ? new Date(v) : undefined);
@@ -106,6 +121,7 @@ async function onMessage(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
       : await findContactByPhone(conn, phone)
     : null;
   const sensitive = line?.lineKey === AIRNYC_LINE;
+  const group = line ? groupOf(event.data.context, (await conn.select({ number: s.phoneLines.number }).from(s.phoneLines)).map((l) => l.number)) : null;
   const text = [m.text ?? "", ...(m.media ?? []).map((x) => `[attachment] ${x.url}`)].filter(Boolean).join("\n");
   const status = event.type === "message.received" ? "received" : event.type.split(".")[1];
 
@@ -121,6 +137,8 @@ async function onMessage(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
     externalId: m.id,
     externalUrl: event.data.links?.quo,
     threadKey: event.data.context?.conversationId,
+    groupKey: group?.key,
+    groupParticipants: group?.participants,
     occurredAt: ts(m.createdAt) ?? new Date(),
     callStatus: status,
     // Inbound texts go through AI triage (SPEC §9.1); AIRnyc-line texts are sealed and never auto-sent to AI.
@@ -136,8 +154,9 @@ async function onMessage(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
       // Delivery-status events only advance the status; they never overwrite content.
       set: { callStatus: status, externalUrl: sql`coalesce(${s.activities.externalUrl}, excluded.external_url)`, updatedAt: new Date() },
     })
-    .returning({ id: s.activities.id });
-  return { handled: true, activityId: row.id };
+    // xmax = 0 only on a fresh insert, so a re-delivered or status-update event doesn't notify again.
+    .returning({ id: s.activities.id, inserted: sql<boolean>`(xmax = 0)` });
+  return { handled: true, activityId: row.id, ...(incoming && row.inserted ? { notify: row.id } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -186,7 +205,7 @@ async function onCall(conn: Conn, event: QuoEvent): Promise<QuoOutcome> {
     const approvedId = await missedCallTextback(conn, { activityId: row.id, line, contactId: contact.id, to: phone!, firstName: contact.firstName, at: core.occurredAt });
     if (approvedId) toSend.push(approvedId);
   }
-  return { handled: true, activityId: row.id, toSend };
+  return { handled: true, activityId: row.id, toSend, ...(missed ? { notify: row.id } : {}) };
 }
 
 async function missedCallTextback(

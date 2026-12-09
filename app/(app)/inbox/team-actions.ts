@@ -1,9 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { schema as s } from "@/lib/db";
+import { adminDb, schema as s } from "@/lib/db";
+import { pushNewNotifications } from "@/lib/push/notify";
 import { requireStaff } from "@/lib/auth/session";
 import { safeAction, type ActionState } from "@/lib/actions";
 import { addInternalNote, assignConversation, teamMembers } from "@/lib/team/inbox";
@@ -19,6 +21,8 @@ export async function assignConversationAction(activityId: string, _prev: Action
   const res = await safeAction(async () => {
     const raw = String(form.get("assignee") ?? "");
     const assignee = raw ? z.uuid().parse(raw) : null;
+    const since = new Date();
+    after(() => pushNewNotifications(adminDb(), { actorId: user.id, since }));
     await user.db(async (tx) => {
       const [a] = await tx.select().from(s.activities).where(eq(s.activities.id, z.uuid().parse(activityId)));
       if (!a) throw new Error("That message no longer exists.");
@@ -37,6 +41,8 @@ export async function assignConversationAction(activityId: string, _prev: Action
 export async function addNoteAction(activityId: string, _prev: ActionState, form: FormData): Promise<ActionState> {
   const user = await requireStaff();
   const res = await safeAction(async () => {
+    const since = new Date();
+    after(() => pushNewNotifications(adminDb(), { actorId: user.id, since }));
     const r = await user.db(async (tx) => {
       const [a] = await tx.select().from(s.activities).where(eq(s.activities.id, z.uuid().parse(activityId)));
       if (!a) throw new Error("That message no longer exists.");
@@ -50,7 +56,7 @@ export async function addNoteAction(activityId: string, _prev: ActionState, form
 
 // --- Conversation view -------------------------------------------------------------------------
 
-const keySchema = z.string().min(3).max(400).regex(/^[cpdem]:/);
+const keySchema = z.string().min(3).max(400).regex(/^[cpdemg]:/);
 
 /** Star / unstar a conversation (personal). */
 export async function toggleStarAction(key: string) {
