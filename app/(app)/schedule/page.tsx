@@ -3,8 +3,8 @@ import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { requireStaff } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
-import { titanCalendarFromEnv } from "@/lib/integrations/titan-calendar";
-import { loadExternal } from "@/lib/schedule/external";
+import { titanCalendarAccountsFromEnv } from "@/lib/integrations/titan-calendar";
+import { loadTeamExternal } from "@/lib/schedule/external";
 import { loadSchedule, scheduleDays, shiftDay } from "@/lib/schedule/load";
 import { nyDate } from "@/lib/time";
 import { cn } from "@/lib/utils";
@@ -28,8 +28,11 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
   // A Titan outage only hides its events.
   const { data, titanP } = await user.db(async (tx) => {
     const [cfg] = await tx.select({ hidden: s.settings.calendarHiddenUrls }).from(s.settings);
+    // Each team member's calendar is labelled with their first name (matched on their CRM login email).
+    const people = await tx.select({ email: s.profiles.email, name: s.profiles.fullName }).from(s.profiles);
+    const names = new Map(people.filter((p) => p.name).map((p) => [p.email.toLowerCase(), p.name!.split(" ")[0]]));
     // Started, not awaited: it runs while loadSchedule queries the database. (It never rejects.)
-    const titanP = loadExternal(titanCalendarFromEnv(), days, cfg?.hidden ?? []);
+    const titanP = loadTeamExternal(titanCalendarAccountsFromEnv(), days, cfg?.hidden ?? [], names);
     return { data: await loadSchedule(tx, days), titanP };
   });
   const titan = await titanP;

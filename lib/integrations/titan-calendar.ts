@@ -165,6 +165,30 @@ export class TitanCalendar implements CalendarSink {
   }
 }
 
+/** Highest N checked for TITAN_USER_N / TITAN_PASSWORD_N (same as the worker's mailboxes). */
+const MAX_EXTRA_ACCOUNTS = 9;
+
+export type TitanCalendarAccount = { username: string; titan: TitanCalendar; primary: boolean };
+
+/**
+ * Every team member's Titan calendar the CRM shows: the main account (TITAN_CALDAV_* or TITAN_USER) first,
+ * then each TITAN_USER_N / TITAN_PASSWORD_N mailbox login (the same ones the worker reads mail with).
+ * Empty when the calendar is turned off (TITAN_CALDAV_ENABLED). Only the main account gets CRM visits.
+ */
+export function titanCalendarAccountsFromEnv(env = process.env): TitanCalendarAccount[] {
+  const primary = calendarConfigFromEnv(env);
+  if (!primary) return [];
+  const out: TitanCalendarAccount[] = [{ username: primary.username, titan: new TitanCalendar(primary), primary: true }];
+  for (let n = 2; n <= MAX_EXTRA_ACCOUNTS; n++) {
+    const username = env[`TITAN_USER_${n}`]?.trim();
+    const password = env[`TITAN_PASSWORD_${n}`];
+    if (!username || !password) continue;
+    if (out.some((a) => a.username.toLowerCase() === username.toLowerCase())) continue;
+    out.push({ username, titan: new TitanCalendar({ serverUrl: primary.serverUrl, username, password }), primary: false });
+  }
+  return out;
+}
+
 /** `calendarUrl` (from Settings → Calendar) overrides the env/auto-picked collection for writes. */
 export function titanCalendarFromEnv(calendarUrl?: string | null): TitanCalendar | null {
   const cfg = calendarConfigFromEnv();
