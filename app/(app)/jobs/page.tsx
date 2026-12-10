@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Search } from "lucide-react";
 import { and, desc, eq, gt, ilike, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -179,50 +180,65 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
               {p.name}
             </Link>
           ))}
-        <FilterForm action="/jobs" className={view === "board" ? "ml-auto w-full sm:w-auto" : "w-full"}>
-          <input type="hidden" name="view" value={view} />
-          <label className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm shadow-xs">
-            <input type="checkbox" name="mine" value="1" defaultChecked={mine} className="size-4 accent-primary" />
-            Mine
-          </label>
-          {view === "board" && (
+        {view === "board" ? (
+          <FilterForm action="/jobs" className="ml-auto w-full sm:w-auto">
+            <input type="hidden" name="view" value={view} />
+            <label className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm shadow-xs">
+              <input type="checkbox" name="mine" value="1" defaultChecked={mine} className="size-4 accent-primary" />
+              Mine
+            </label>
             <NativeSelect name="bsort" defaultValue={bsort} aria-label="Sort cards by" className="w-auto">
               {BOARD_SORTS.filter(([k]) => isOwner || k !== "value").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </NativeSelect>
-          )}
-          {view === "board" && <input type="hidden" name="pipeline" value={pipelineKey} />}
-          <Input type="search" name="q" defaultValue={q} placeholder="Search job #, address, client" aria-label="Search jobs" className="w-full sm:w-64" />
-          {view === "list" && (
-            <>
-              <NativeSelect name="status" defaultValue={status} aria-label="Open or closed" className="w-auto">
+            <input type="hidden" name="pipeline" value={pipelineKey} />
+            <Input type="search" name="q" defaultValue={q} placeholder="Search job #, address, client" aria-label="Search jobs" className="w-full sm:w-64" />
+          </FilterForm>
+        ) : (
+          // List filters in one panel: search + sort, then the four dropdowns, then the toggles.
+          <FilterForm action="/jobs" className="panel grid w-full gap-3 p-4">
+            <input type="hidden" name="view" value={view} />
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input type="search" name="q" defaultValue={q} placeholder="Search job #, address, client" aria-label="Search jobs" className="w-full pl-9" />
+              </div>
+              <NativeSelect name="sort" defaultValue={sort} aria-label="Sort by" className="w-full sm:w-48">
+                {SORTS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </NativeSelect>
+            </div>
+            <div className={cn("grid grid-cols-1 gap-3 sm:grid-cols-2", allTags.length > 0 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+              <NativeSelect name="status" defaultValue={status} aria-label="Open or closed" className="w-full">
                 {STATUSES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </NativeSelect>
-              <NativeSelect name="stage" defaultValue={stageFilter.join(",")} aria-label="Stage" className="w-auto">
+              <NativeSelect name="stage" defaultValue={stageFilter.join(",")} aria-label="Stage" className={cn("w-full", stageFilter.length > 0 && ON)}>
                 <option value="">All stages</option>
                 {stageFilter.length > 1 && <option value={stageFilter.join(",")}>{stageFilter.map((k) => stageOptions.find((st) => st.key === k)?.name ?? k).join(" + ")}</option>}
                 {stageOptions.map((st) => <option key={st.key} value={st.key}>{st.name}</option>)}
               </NativeSelect>
-              <NativeSelect name="service" defaultValue={service} aria-label="Service" className="w-auto">
+              <NativeSelect name="service" defaultValue={service} aria-label="Service" className={cn("w-full", service && ON)}>
                 <option value="">All services</option>
                 {Object.entries(SERVICE_LABELS).filter(([k]) => k !== "AIRNYC").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
               </NativeSelect>
               {allTags.length > 0 && (
-                <NativeSelect name="tag" defaultValue={tag ?? ""} aria-label="Filter by tag" className="w-auto">
+                <NativeSelect name="tag" defaultValue={tag ?? ""} aria-label="Filter by tag" className={cn("w-full", tag && ON)}>
                   <option value="">Any tag</option>
                   {allTags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
                 </NativeSelect>
               )}
-              <label className="flex h-9 items-center gap-2 rounded-lg border border-input bg-card px-3 text-sm shadow-xs">
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className={cn("flex h-9 cursor-pointer items-center gap-2 rounded-full border border-input bg-card px-4 text-sm", mine && ON)}>
+                <input type="checkbox" name="mine" value="1" defaultChecked={mine} className="size-4 accent-primary" />
+                Mine
+              </label>
+              <label className={cn("flex h-9 cursor-pointer items-center gap-2 rounded-full border border-input bg-card px-4 text-sm", staleOnly && ON)}>
                 <input type="checkbox" name="stale" value="1" defaultChecked={staleOnly} className="size-4 accent-primary" />
                 Stale only
               </label>
-              <NativeSelect name="sort" defaultValue={sort} aria-label="Sort by" className="w-auto">
-                {SORTS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </NativeSelect>
-              {filtered && <Link href="/jobs?view=list" className="text-sm text-muted-foreground underline hover:text-foreground">Clear filters</Link>}
-            </>
-          )}
-        </FilterForm>
+              {filtered && <Link href="/jobs?view=list" className="ml-auto text-sm text-primary underline hover:opacity-80">Clear filters</Link>}
+            </div>
+          </FilterForm>
+        )}
       </div>
 
       {view === "board" ? (
@@ -270,14 +286,14 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                 <TableRow key={c.id}>
                   <TableCell>
                     <Link href={`/jobs/${c.id}`} className="block font-medium hover:underline">{c.address ?? c.jobNumber}</Link>
-                    <div className="text-xs text-muted-foreground">{c.service} · {c.jobNumber}</div>
+                    <div className="text-xs text-muted-foreground">{c.address ? `${c.service} · ${c.jobNumber}` : c.service}</div>
                     <div className="mt-1 text-xs sm:hidden">{c.client ?? "No client linked"}</div>
                     {c.nextTask && <div className="mt-1 text-xs lg:hidden">Next: {c.nextTask.title}</div>}
                     <TagRow tags={rowTags.get(c.id)} className="mt-1" />
                   </TableCell>
                   <TableCell className="hidden sm:table-cell">{c.client ?? "—"}</TableCell>
                   <TableCell>
-                    <Badge variant={c.stale ? "destructive" : "secondary"}>{stageByKey.get(`${r.job.pipelineKey}:${r.job.stage}`)?.name ?? r.job.stage}</Badge>
+                    <Badge variant={c.stale ? "destructive" : "secondary"} className={c.stale ? undefined : "bg-sky-500/15 text-sky-700 dark:text-sky-300"}>{stageByKey.get(`${r.job.pipelineKey}:${r.job.stage}`)?.name ?? r.job.stage}</Badge>
                   </TableCell>
                   <TableCell className="hidden max-w-64 lg:table-cell">{c.nextTask ? <><div className="truncate text-sm">{c.nextTask.title}</div><div className="text-xs text-muted-foreground">{c.nextTask.due ?? "No due date"}</div></> : <span className="text-xs text-muted-foreground">No task set</span>}</TableCell>
                   <TableCell className="text-right">{c.daysInStage}</TableCell>
@@ -292,6 +308,9 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
     </>
   );
 }
+
+/** A filter that's switched on: tinted green so it's easy to see what's narrowing the list. */
+const ON = "border-primary/60 bg-primary/10 text-primary";
 
 function Stat({ label: title, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "good" }) {
   return (
