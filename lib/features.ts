@@ -20,6 +20,8 @@ export const FEATURES = {
    * The dates themselves stay on the jobs, credentials and subs, and on the Compliance page.
    */
   complianceReminders: false,
+  /** Team chat in the menu (/team-chat), switched off 2026-12-10 at the team's request. Messages stay. */
+  teamChat: false,
 } as const;
 
 /** Worker tasks that no longer run. System health skips them instead of warning that they've stalled. */
@@ -32,4 +34,5 @@ export const HIDDEN_PATHS: string[] = [
   ...(FEATURES.bids ? [] : ["/bids", "/bids/new"]),
   ...(FEATURES.allTasksPage ? [] : ["/tasks"]),
   ...(FEATURES.complianceMenu ? [] : ["/compliance"]),
+  ...(FEATURES.teamChat ? [] : ["/team-chat"]),
 ];

@@ -11,7 +11,7 @@ describe("switched-off features", () => {
   });
 
   it("keep everything that is still in use", () => {
-    for (const path of ["/", "/jobs", "/properties", "/inbox", "/team-chat", "/schedule", "/boards", "/board", "/airnyc", "/contacts", "/organizations", "/invoices", "/reports", "/admin"])
+    for (const path of ["/", "/jobs", "/properties", "/inbox", "/schedule", "/boards", "/board", "/airnyc", "/contacts", "/organizations", "/invoices", "/reports", "/admin"])
       expect(menu).toContain(path);
     expect(NEW_ITEMS.map((i) => i.href)).toContain("/airnyc/new");
   });

@@ -25,3 +25,9 @@ describe("sidebar sections", () => {
     expect(groupsFor(true, true).flatMap((g) => g.items.map((i) => i.href))).toContain("/invoices");
   });
 });
+
+describe("team chat", () => {
+  it("is not in the menu", () => {
+    expect(groupsFor(true, true).flatMap((g) => g.items.map((i) => i.href))).not.toContain("/team-chat");
+  });
+});
