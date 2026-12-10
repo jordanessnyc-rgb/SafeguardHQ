@@ -38,7 +38,7 @@ import { assignmentFor, keySql, teamMembers, type InboxView } from "@/lib/team/i
 import { loadContactPanel } from "@/lib/team/contact-panel";
 import { listTags, tagParam, tagsForMany, type Tag } from "@/lib/tags";
 import { CONV_TABS, filterConversations, listConversations, loadThread, markConversationRead, unreadByChannel, type ConvTab } from "@/lib/team/conversations";
-import { ConversationsView } from "./conversations-view";
+import { ConversationsView, LIST_PAGE } from "./conversations-view";
 import { MessagesHeader } from "@/components/inbox/messages-header";
 import { CHANNEL_TYPES, channelOf, isChannel, type MsgChannel } from "@/lib/inbox/channel";
 
@@ -837,6 +837,9 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
   const tab: ConvTab = CONV_TABS.find((t) => t === sp.tab) ?? "all";
   const c = typeof sp.c === "string" && /^[cpdemg]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
   const tag = tagParam(sp.tag);
+  // The list shows the newest LIST_PAGE conversations; "Show more" asks for more (?n=). Each row is a few KB
+  // of page, and sending all 500 every time made opening Messages and every click slow to download.
+  const shown = Math.min(500, Math.max(LIST_PAGE, Math.floor(Number(sp.n)) || LIST_PAGE));
   const sw = stopwatch(sp.timing === "1");
   const pageStart = performance.now();
   // Three independent reads at once, each on its own connection: the conversation list (and the open
@@ -877,12 +880,16 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       for (const c of known) for (const ph of c.phones ?? []) if (groupPhones.includes(ph) && !people[ph]) people[ph] = { id: c.id, name: [c.firstName, c.lastName].filter(Boolean).join(" ") || ph };
     }
     const protectedConv = thread.some((i) => i.kind === "message" && (i.a.sensitive || i.a.airnycCaseId));
-    const rows = filterConversations(all, view, tab, taggedKeys);
+    const allRows = filterConversations(all, view, tab, taggedKeys);
+    // Enough rows to include the open conversation, even when it is further down.
+    const at = selected ? allRows.findIndex((r) => r.key === selected.key) : -1;
+    const rows = allRows.slice(0, Math.max(shown, at + 1));
     // Tags of the people in the list (AIRnyc-protected rows show none) and of the open conversation's person.
     const contactIds = [...new Set([...rows.filter((r) => !r.sensitive).map((r) => r.contactId), selected && !protectedConv ? selected.contactId : null].filter((v): v is string => !!v))];
     const tagMap = await sw.step("tags", () => tagsForMany(tx, "contact", contactIds));
     return {
       rows,
+      totalRows: allRows.length,
       rowTags: Object.fromEntries(tagMap) as Record<string, Tag[]>,
       tabCounts: Object.fromEntries(
         CONV_TABS.map((t) => [t, t === "unread" ? scoped.reduce((n, r) => n + (r.key === selected?.key ? 0 : r.unread), 0) : filterConversations(all, view, t, taggedKeys).length]),
@@ -950,6 +957,7 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
     <ConversationsView
       header={<>{header}{timing}</>}
       rows={data.rows}
+      totalRows={data.totalRows}
       tabCounts={data.tabCounts}
       view={view}
       tab={tab}

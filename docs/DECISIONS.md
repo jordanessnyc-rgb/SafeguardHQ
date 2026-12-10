@@ -1126,3 +1126,11 @@ needs cleaning up later.
   lines, templates, counts) and the unread counts now run at the same time on separate connections
   instead of one after another. The unread count is read in parallel with "mark as read", so the
   just-opened conversation's unread messages are subtracted by hand.
+
+## 2026-12-10 — Messages list shows the newest 60 conversations, with "Show more"
+Staff reported Messages is slow to open and slow when clicking a conversation. Server time was
+already ~160 ms; the cost was page weight: every open/click re-sent all (up to 500) conversation
+rows, ~3.2 MB of HTML + RSC on the 40k-message test copy. The list now renders the newest 60 rows
+(`LIST_PAGE`) plus a "Show more (N older)" link that adds 100 (`?n=`, capped at 500). The open
+conversation is always kept in the rendered list, and tab counts / totals still cover every row.
+Measured on the 40k copy: open 3.2 MB → 0.48 MB, clicking a conversation ≈ 0.6 MB.

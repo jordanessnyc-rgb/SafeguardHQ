@@ -101,9 +101,14 @@ const EMPTY: Record<ConvTab, string> = {
   mentions: "Nobody has tagged you in a comment.",
 };
 
+/** How many conversations the list shows before "Show more" (the page uses the same number). */
+export const LIST_PAGE = 60;
+
 export type ConversationsViewProps = {
   header: ReactNode;
+  /** The rows shown (the newest ones, see LIST_PAGE) out of `totalRows` in this view and tab. */
   rows: ConversationRow[];
+  totalRows: number;
   tabCounts: Record<ConvTab, number>;
   view: InboxView;
   tab: ConvTab;
@@ -130,8 +135,11 @@ export type ConversationsViewProps = {
 /** Messages as conversations: list (left), chat thread (middle), client panel (right). */
 export function ConversationsView(p: ConversationsViewProps) {
   const { rows, view, tab, q, selected, thread, members, me, now } = p;
-  const href = (o: { view?: InboxView; tab?: ConvTab; c?: string | null; tag?: string | null }) => {
+  const href = (o: { view?: InboxView; tab?: ConvTab; c?: string | null; tag?: string | null; n?: number }) => {
     const sp = new URLSearchParams();
+    // Keep "Show more" while clicking around the same list; a new view, tab or tag starts short again.
+    const n = o.n ?? (o.view === undefined && o.tab === undefined && o.tag === undefined ? rows.length : 0);
+    if (n > LIST_PAGE) sp.set("n", String(n));
     if (p.channel === "phone") sp.set("ch", "phone");
     const v = o.view ?? view;
     const t = o.tab ?? tab;
@@ -191,7 +199,7 @@ export function ConversationsView(p: ConversationsViewProps) {
                 </div>
               </details>
               <span className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground tabular-nums">{rows.length} {rows.length === 1 ? "conversation" : "conversations"}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">{p.totalRows} {p.totalRows === 1 ? "conversation" : "conversations"}</span>
                 {p.allTags.length > 0 && (
                   <details key={p.tag ?? "any"} className="group relative">
                     <summary aria-label="Filter by tag" title="Filter by tag" className={cn("flex h-7 cursor-pointer list-none items-center gap-1 rounded-full border px-2 text-xs font-medium", activeTag ? "border-primary/40 bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:text-foreground")}>
@@ -277,6 +285,13 @@ export function ConversationsView(p: ConversationsViewProps) {
                     </li>
                   );
                 })}
+                {p.totalRows > rows.length && (
+                  <li className="px-2 py-2">
+                    <Link href={href({ n: rows.length + 100 })} scroll={false} className="block rounded-lg py-2 text-center text-xs font-medium text-primary hover:bg-card">
+                      Show more ({p.totalRows - rows.length} older)
+                    </Link>
+                  </li>
+                )}
               </ul>
             )}
           </form>
