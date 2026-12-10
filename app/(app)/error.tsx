@@ -18,6 +18,12 @@ export default function AppError({ error, retry }: { error: Error & { digest?: s
         Something went wrong on our side. Nothing you entered was lost unless you were in the middle of saving. Try again, and if it keeps happening, tell Claude what you clicked
         {error.digest ? <> and this code: <code className="font-mono">{error.digest}</code></> : null}.
       </p>
+      {error.message && (
+        <details className="mt-3 text-xs text-muted-foreground">
+          <summary className="cursor-pointer">Details for Claude</summary>
+          <code className="mt-1 block font-mono break-words">{error.message.slice(0, 300)}</code>
+        </details>
+      )}
       <div className="mt-5 flex justify-center gap-2">
         <Button onClick={() => retry()}>Try again</Button>
         <Link href="/" className={buttonVariants({ variant: "outline" })}>Go to the dashboard</Link>

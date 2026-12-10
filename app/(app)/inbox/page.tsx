@@ -17,6 +17,8 @@ import { EmailFrame } from "@/components/inbox/email-frame";
 import { FileForm } from "@/components/inbox/file-form";
 import { InboxKeys } from "@/components/inbox/inbox-keys";
 import { requireStaff } from "@/lib/auth/session";
+import { stopwatch } from "@/lib/timing";
+import { navCounts } from "@/lib/nav-counts";
 import { schema as s } from "@/lib/db";
 import { TRIAGE_CATEGORIES, type Triage } from "@/lib/ai/classify";
 import { fmtDate, label, personName, SERVICE_LABELS, titleCase } from "@/lib/labels";
@@ -835,26 +837,30 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
   const tab: ConvTab = CONV_TABS.find((t) => t === sp.tab) ?? "all";
   const c = typeof sp.c === "string" && /^[cpdemg]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
   const tag = tagParam(sp.tag);
-  const data = await user.db(async (tx) => {
-    let all = await listConversations(tx, { me: user.id, q, channel: ch });
+  const sw = stopwatch(sp.timing === "1");
+  const pageStart = performance.now();
+  const data = await sw.step("whole database part", () => user.db(async (tx) => {
+    let all = await sw.step("conversation list", () => listConversations(tx, { me: user.id, q, channel: ch }));
     if (tag) {
       // "Tagged …" filter: only conversations with a person carrying that tag.
       const tagged = new Set((await tx.select({ id: s.contactTags.contactId }).from(s.contactTags).where(eq(s.contactTags.tagId, tag))).map((r) => r.id));
       all = all.filter((r) => r.contactId && tagged.has(r.contactId));
     }
     // @ Mentions: conversations with a note that tags me and that I haven't opened since.
-    const tg = await loadTagged(tx, user.id);
+    const tg = await sw.step("@ mentions", () => loadTagged(tx, user.id));
     const taggedKeys = new Set(
       tg.unseen.length ? (await tx.select({ key: keySql }).from(s.activities).where(inArray(s.activities.id, tg.unseen))).map((r) => r.key) : [],
     );
     const selected = (c && all.find((r) => r.key === c)) || null;
-    const thread = selected ? await loadThread(tx, selected.key, ch) : [];
+    const thread = selected ? await sw.step("open conversation", () => loadThread(tx, selected.key, ch)) : [];
     if (selected) {
       // Opening a conversation reads it for me: here, in the classic boxes, and any @tags in it.
       const ids = thread.flatMap((i) => (i.kind === "message" ? [i.a.id] : []));
-      await markConversationRead(tx, user.id, [selected.key], ch);
-      await setRead(tx, user.id, ids, true);
-      await markMentionsSeen(tx, user.id, ids);
+      await sw.step("mark as read", async () => {
+        await markConversationRead(tx, user.id, [selected.key], ch);
+        await setRead(tx, user.id, ids, true);
+        await markMentionsSeen(tx, user.id, ids);
+      });
       taggedKeys.delete(selected.key);
     }
     const scoped = filterConversations(all, view, "all");
@@ -872,10 +878,10 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
     const rows = filterConversations(all, view, tab, taggedKeys);
     // Tags of the people in the list (AIRnyc-protected rows show none) and of the open conversation's person.
     const contactIds = [...new Set([...rows.filter((r) => !r.sensitive).map((r) => r.contactId), selected && !protectedConv ? selected.contactId : null].filter((v): v is string => !!v))];
-    const tagMap = await tagsForMany(tx, "contact", contactIds);
+    const tagMap = await sw.step("tags", () => tagsForMany(tx, "contact", contactIds));
     return {
       rows,
-      allTags: await listTags(tx),
+      allTags: await sw.step("tag list", () => listTags(tx)),
       rowTags: Object.fromEntries(tagMap) as Record<string, Tag[]>,
       tabCounts: Object.fromEntries(
         CONV_TABS.map((t) => [t, t === "unread" ? scoped.reduce((n, r) => n + (r.key === selected?.key ? 0 : r.unread), 0) : filterConversations(all, view, t, taggedKeys).length]),
@@ -885,18 +891,19 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       thread,
       people,
       // A group has no single client: its panel lists the people in it instead.
-      panel: selected?.contactId && !protectedConv && !selected.group ? await loadContactPanel(tx, selected.contactId, now) : null,
+      panel: selected?.contactId && !protectedConv && !selected.group ? await sw.step("contact panel", () => loadContactPanel(tx, selected.contactId!, now)) : null,
       assignee: selected ? ((await assignmentFor(tx, selected.key))?.assignee ?? "") : "",
-      members: await teamMembers(tx),
+      members: await sw.step("team members", () => teamMembers(tx)),
       lines: await tx.select({ id: s.phoneLines.id, label: s.phoneLines.label, lineKey: s.phoneLines.lineKey }).from(s.phoneLines),
       templates: await tx.select({ key: s.messageTemplates.key, name: s.messageTemplates.name, channel: s.messageTemplates.channel }).from(s.messageTemplates).where(eq(s.messageTemplates.active, true)),
       defaultFromEmail: (await tx.select({ v: s.settings.defaultFromEmail }).from(s.settings))[0]?.v ?? "sales@ess-nyc.com",
-      toFile: (await tx.select({ n: count() }).from(s.activities).where(and(inboxReviewWhere, inArray(s.activities.type, [...CHANNEL_TYPES[ch]]))))[0].n,
+      toFile: (await sw.step("to file count", () => tx.select({ n: count() }).from(s.activities).where(and(inboxReviewWhere, inArray(s.activities.type, [...CHANNEL_TYPES[ch]])))))[0].n,
       toApprove: (await tx.select({ n: count() }).from(s.outboundMessages).where(and(inArray(s.outboundMessages.status, [...OUTBOX_WAITING]), eq(s.outboundMessages.channel, OUT_CHANNEL[ch]))))[0].n,
       // After the read marker above, so the conversation just opened no longer counts.
-      channelUnread: await unreadByChannel(tx, user.id),
+      channelUnread: await sw.step("unread counts", () => unreadByChannel(tx, user.id)),
     };
-  });
+  }));
+  if (sw.on) await sw.step("menu badges (every page)", () => user.db((tx) => navCounts(tx, user.id)));
   const composeProps = { lines: data.lines.map((l) => ({ id: l.id, label: l.label })), templates: data.templates, defaultFromEmail: data.defaultFromEmail, isOwner: user.role === "OWNER" };
   const what = ch === "phone" ? "texts and calls" : "emails";
   const chq = ch === "phone" ? "ch=phone&" : "";
@@ -919,9 +926,22 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       channelHref={(c) => (c === "phone" ? "/inbox?ch=phone" : "/inbox")}
     />
   );
+  const timing = sw.on ? (
+    <div className="mt-3 rounded-lg border bg-card p-3 text-xs">
+      <p className="font-semibold">Page timing (ms): {Math.round(performance.now() - pageStart)} total on the server</p>
+      <ul className="mt-1 grid grid-cols-2 gap-x-4 sm:grid-cols-3">
+        {sw.laps.map((l, i) => (
+          <li key={i} className="flex justify-between gap-2 tabular-nums">
+            <span>{l.label}</span>
+            <span className={l.ms > 300 ? "font-semibold text-red-700" : ""}>{l.ms}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
   return (
     <ConversationsView
-      header={header}
+      header={<>{header}{timing}</>}
       rows={data.rows}
       tabCounts={data.tabCounts}
       view={view}
