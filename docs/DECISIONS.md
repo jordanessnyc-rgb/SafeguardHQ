@@ -1104,3 +1104,14 @@ needs cleaning up later.
   Unstar / Needs reply / No reply needed. Read, unread and stars are personal; Needs reply is the team's.
   "Mark as unread" moves the viewer's read marker to just before the newest incoming message, so a
   conversation with nothing incoming can't become unread.
+
+## 2026-12-10 — Calendar back to loading Titan with the page; timing readout for Messages
+
+- After #76 the live Calendar showed "This page didn't load" (no error code, so the failure was in the
+  browser). It could not be reproduced on a local production build without real Titan data, so the
+  streaming change from #76 is undone: the page waits for Titan again (up to 8 s), as before #76, which
+  was known to work. The menu-badge speed fix from #76 stays.
+- The error page now has a small "Details for Claude" section with the error message, so the next
+  screenshot says what failed.
+- `/inbox?timing=1` shows how long each step of Messages took on the server, so slowness on the live
+  site can be pinned down from a screenshot (no access to Vercel logs from Claude's sessions).
