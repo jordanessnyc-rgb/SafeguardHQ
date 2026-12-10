@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { MapPin } from "lucide-react";
+import { MapPin, Search } from "lucide-react";
 import { col } from "@/lib/db/sql";
 import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { buttonVariants } from "@/components/ui/button";
@@ -145,28 +145,31 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
           );
         })}
       </nav>
-      <FilterForm action="/contacts" className="mb-1">
+      <FilterForm action="/contacts" className="panel mb-1 flex w-full flex-col items-stretch gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-center">
         {kind && <input type="hidden" name="kind" value={kind} />}
-        <Input type="search" name="q" defaultValue={q} placeholder="Search name, email, phone, or company" aria-label="Search contacts" className="w-full sm:w-72" />
+        <div className="relative w-full sm:basis-full">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input type="search" name="q" defaultValue={q} placeholder="Search name, email, phone, or company" aria-label="Search contacts" className="w-full pl-9" />
+        </div>
         {allTags.length > 0 && (
-          <NativeSelect name="tag" defaultValue={tag ?? ""} aria-label="Filter by tag" className="w-auto">
+          <NativeSelect name="tag" defaultValue={tag ?? ""} aria-label="Filter by tag" className={cn("w-full sm:w-auto", tag && "border-primary/60 bg-primary/10 text-primary")}>
             <option value="">Any tag</option>
             {allTags.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </NativeSelect>
         )}
-        <NativeSelect name="orgType" defaultValue={orgType} aria-label="Company type" className="w-auto">
+        <NativeSelect name="orgType" defaultValue={orgType} aria-label="Company type" className={cn("w-full sm:w-auto", orgType && "border-primary/60 bg-primary/10 text-primary")}>
           <option value="">Any company type</option>
           {Object.entries(ORG_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </NativeSelect>
-        <NativeSelect name="brand" defaultValue={brand} aria-label="Brand" className="w-auto">
+        <NativeSelect name="brand" defaultValue={brand} aria-label="Brand" className={cn("w-full sm:w-auto", brand && "border-primary/60 bg-primary/10 text-primary")}>
           <option value="">ESS + Gas Pro</option>
           {Object.entries(BRAND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </NativeSelect>
-        <NativeSelect name="source" defaultValue={source} aria-label="Came from" className="w-auto">
+        <NativeSelect name="source" defaultValue={source} aria-label="Came from" className={cn("w-full sm:w-auto", source && "border-primary/60 bg-primary/10 text-primary")}>
           <option value="">Any source</option>
           {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </NativeSelect>
-        <NativeSelect name="quiet" defaultValue={quiet} aria-label="Last contacted" className="w-auto">
+        <NativeSelect name="quiet" defaultValue={quiet} aria-label="Last contacted" className={cn("w-full sm:w-auto", quiet && "border-primary/60 bg-primary/10 text-primary")}>
           <option value="">Any last contact</option>
           <option value="30">No contact in 30+ days</option>
           <option value="90">No contact in 90+ days</option>
@@ -178,34 +181,36 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" name="dnc" value="1" defaultChecked={dnc} className="size-4 accent-primary" /> Do not contact
         </label>
-        <NativeSelect name="sort" defaultValue={sort} aria-label="Sort by" className="w-auto">
+        <NativeSelect name="sort" defaultValue={sort} aria-label="Sort by" className="w-full sm:w-auto">
           {SORTS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </NativeSelect>
-        {(filtered || kind) && <Link href="/contacts" className="text-sm text-muted-foreground underline hover:text-foreground">Clear</Link>}
+        {(filtered || kind) && <Link href="/contacts" className="text-sm whitespace-nowrap text-primary underline hover:opacity-80">Clear filters</Link>}
       </FilterForm>
       <Pager total={total} {...win} href={href} noun={total === 1 ? "contact" : "contacts"} />
       {rows.length === 0 ? (
         <EmptyState>{filtered || kind ? "No contacts match." : "No contacts yet."}</EmptyState>
       ) : (
+        <div className="panel overflow-hidden p-0">
         <Table>
-          <TableHeader>
+          <TableHeader className="bg-muted/50">
             <TableRow>
-              <TableHead>Name</TableHead>
+              <TableHead className="pl-4">Name</TableHead>
               <TableHead className="hidden lg:table-cell">Type</TableHead>
               <TableHead className="hidden sm:table-cell">Company</TableHead>
               <TableHead>Phone</TableHead>
               <TableHead className="hidden md:table-cell">Email</TableHead>
-              <TableHead className="hidden text-right sm:table-cell">Jobs</TableHead>
+              <TableHead className="hidden pr-4 text-right sm:table-cell">Jobs</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map(({ c, orgName, jobs, kind: k }) => (
-              <TableRow key={c.id}>
-                <TableCell>
-                  <Link className="font-medium hover:underline" href={`/contacts/${c.id}`}>{personName(c)}</Link>
+              <TableRow key={c.id} className="relative cursor-pointer even:bg-muted/30 hover:bg-primary/5">
+                <TableCell className="pl-4 whitespace-normal">
+                  {/* The name link stretches over the whole row; the other links sit above it. */}
+                  <Link className="font-medium after:absolute after:inset-0 hover:underline" href={`/contacts/${c.id}`}>{personName(c)}</Link>
                   {c.doNotContact && <Badge variant="destructive" className="ml-2">Do not contact</Badge>}
-                  <PropertyLines props={rowProps.get(c.id)} />
-                  <TagRow tags={rowTags.get(c.id)} className="mt-1" />
+                  <span className="relative z-10 block w-fit"><PropertyLines props={rowProps.get(c.id)} /></span>
+                  <TagRow tags={rowTags.get(c.id)} className="relative z-10 mt-1 w-fit" />
                 </TableCell>
                 <TableCell className="hidden lg:table-cell">
                   <span className={cn("rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap", KIND_STYLE[k])} title={c.relationship ? "Set by hand" : "Worked out from their jobs and company"}>
@@ -213,15 +218,16 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
                   </span>
                 </TableCell>
                 <TableCell className="hidden sm:table-cell">
-                  {orgName && c.orgId ? <Link href={`/organizations/${c.orgId}`} className="hover:underline">{orgName}</Link> : "—"}
+                  {orgName && c.orgId ? <Link href={`/organizations/${c.orgId}`} className="relative z-10 hover:underline">{orgName}</Link> : "—"}
                 </TableCell>
-                <TableCell>{c.phones[0] ? <a href={`tel:${c.phones[0]}`}>{formatPhone(c.phones[0])}</a> : "—"}</TableCell>
-                <TableCell className="hidden md:table-cell">{c.emails[0] ? <a href={`mailto:${c.emails[0]}`} className="hover:underline">{c.emails[0]}</a> : "—"}</TableCell>
-                <TableCell className="hidden text-right tabular-nums sm:table-cell">{jobs}</TableCell>
+                <TableCell>{c.phones[0] ? <a href={`tel:${c.phones[0]}`} className="relative z-10 hover:underline">{formatPhone(c.phones[0])}</a> : "—"}</TableCell>
+                <TableCell className="hidden md:table-cell">{c.emails[0] ? <a href={`mailto:${c.emails[0]}`} className="relative z-10 hover:underline">{c.emails[0]}</a> : "—"}</TableCell>
+                <TableCell className="hidden pr-4 text-right tabular-nums sm:table-cell">{jobs}</TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
+        </div>
       )}
       <Pager total={total} {...win} href={href} noun="contacts" className="justify-end [&>span:first-child]:hidden" />
     </>
