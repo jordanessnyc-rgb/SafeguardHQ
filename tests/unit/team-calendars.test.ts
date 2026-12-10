@@ -6,7 +6,7 @@ const week = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-1
 
 describe("titanCalendarAccountsFromEnv", () => {
   it("is empty when the calendar is off", () => {
-    expect(titanCalendarAccountsFromEnv({ TITAN_USER: "jordan@ess-nyc.com", TITAN_PASSWORD: "x", TITAN_USER_2: "r@ess-nyc.com", TITAN_PASSWORD_2: "y" } as NodeJS.ProcessEnv)).toEqual([]);
+    expect(titanCalendarAccountsFromEnv({ TITAN_USER: "jordan@ess-nyc.com", TITAN_PASSWORD: "x", TITAN_USER_2: "r@ess-nyc.com", TITAN_PASSWORD_2: "y" } as unknown as NodeJS.ProcessEnv)).toEqual([]);
   });
 
   it("adds each TITAN_USER_N mailbox after the main account, skipping gaps and duplicates", () => {
@@ -21,7 +21,7 @@ describe("titanCalendarAccountsFromEnv", () => {
       TITAN_USER_5: "sales@ess-nyc.com",
       TITAN_PASSWORD_5: "w",
       TITAN_USER_6: "nopassword@ess-nyc.com",
-    } as NodeJS.ProcessEnv);
+    } as unknown as NodeJS.ProcessEnv);
     expect(a.map((x) => [x.username, x.primary])).toEqual([
       ["jordan@ess-nyc.com", true],
       ["rsamson@ess-nyc.com", false],
