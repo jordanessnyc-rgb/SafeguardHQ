@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { cn } from "@/lib/utils";
+import { Search } from "lucide-react";
 import { col } from "@/lib/db/sql";
 import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 import { buttonVariants } from "@/components/ui/button";
@@ -89,15 +91,18 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
         description="Every job hangs off a property."
         actions={<Link href="/properties/new" className={buttonVariants()}>New property</Link>}
       />
-      <FilterForm action="/properties" className="mb-1">
-        <Input type="search" name="q" defaultValue={q} placeholder="Search address, ZIP, BBL, or owner" aria-label="Search properties" className="w-full sm:w-72" />
-        <NativeSelect name="show" defaultValue={show} aria-label="Show" className="w-auto">
+      <FilterForm action="/properties" className="panel mb-3 flex w-full flex-col items-stretch gap-3 p-4 sm:flex-row sm:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input type="search" name="q" defaultValue={q} placeholder="Search address, ZIP, BBL, or owner" aria-label="Search properties" className="w-full pl-9" />
+        </div>
+        <NativeSelect name="show" defaultValue={show} aria-label="Show" className={cn("w-full sm:w-48", show !== SHOW[0][0] && "border-primary/60 bg-primary/10 text-primary")}>
           {SHOW.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </NativeSelect>
-        <NativeSelect name="sort" defaultValue={sort} aria-label="Sort by" className="w-auto">
+        <NativeSelect name="sort" defaultValue={sort} aria-label="Sort by" className="w-full sm:w-48">
           {SORTS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </NativeSelect>
-        {filtered && <Link href="/properties" className="text-sm text-muted-foreground underline hover:text-foreground">Clear</Link>}
+        {filtered && <Link href="/properties" className="text-sm whitespace-nowrap text-primary underline hover:opacity-80">Clear filters</Link>}
       </FilterForm>
       <Pager total={total} {...win} href={href} noun={total === 1 ? "property" : "properties"} />
       {rows.length === 0 ? (
@@ -106,12 +111,10 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Address</TableHead>
-              <TableHead className="hidden sm:table-cell">BBL</TableHead>
+              <TableHead>Property</TableHead>
               <TableHead className="hidden md:table-cell">Owner (city records)</TableHead>
-              <TableHead className="text-right">Jobs</TableHead>
-              <TableHead className="hidden text-right sm:table-cell">Last job</TableHead>
-              <TableHead className="text-right">Open violations</TableHead>
+              <TableHead className="hidden sm:table-cell">Jobs</TableHead>
+              <TableHead className="text-right">Violations</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -123,16 +126,28 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
                     {p.unit ? `, #${p.unit}` : ""}
                   </Link>
                   <div className="text-xs text-muted-foreground">
-                    {p.borough}
+                    {[p.borough, p.bbl].filter(Boolean).map((x, i) => (i ? <span key={i}> · <span className="font-mono">{x}</span></span> : <span key={i}>{x}</span>))}
                     {p.isNycha && <Badge variant="destructive" className="ml-2">NYCHA</Badge>}
                     {!p.bbl && <Badge variant="outline" className="ml-2">Check address</Badge>}
                   </div>
+                  <div className="mt-0.5 text-xs text-muted-foreground sm:hidden">{jobsLabel(p.jobs)}</div>
                 </TableCell>
-                <TableCell className="hidden font-mono text-xs sm:table-cell">{p.bbl ?? "—"}</TableCell>
-                <TableCell className="hidden max-w-60 truncate md:table-cell">{p.ownerName ?? "—"}</TableCell>
-                <TableCell className="text-right tabular-nums">{p.jobs}</TableCell>
-                <TableCell className="hidden text-right text-xs text-muted-foreground sm:table-cell">{p.lastJob ? fmtDate(new Date(p.lastJob)) : "—"}</TableCell>
-                <TableCell className="text-right tabular-nums">{p.openViolations}</TableCell>
+                <TableCell className="hidden max-w-60 truncate font-medium md:table-cell">{p.ownerName ?? <span className="font-normal text-muted-foreground">—</span>}</TableCell>
+                <TableCell className="hidden sm:table-cell">
+                  {p.jobs > 0 ? (
+                    <>
+                      <div className="font-medium">{jobsLabel(p.jobs)}</div>
+                      {p.lastJob && <div className="text-xs text-muted-foreground">Last {fmtDate(new Date(p.lastJob))}</div>}
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">No jobs yet</span>
+                  )}
+                </TableCell>
+                <TableCell className="text-right">
+                  <span className={cn("inline-flex min-w-8 justify-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums", violationTone(p.openViolations))} title="Open violations">
+                    {p.openViolations}
+                  </span>
+                </TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -141,4 +156,13 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
       <Pager total={total} {...win} href={href} noun={total === 1 ? "property" : "properties"} className="justify-end [&>span:first-child]:hidden" />
     </>
   );
+}
+
+const jobsLabel = (n: number) => (n === 0 ? "No jobs yet" : n === 1 ? "1 job" : `${n} jobs`);
+
+/** Open violations: none grey, a few amber, 10 or more red. */
+function violationTone(n: number) {
+  if (n >= 10) return "bg-red-500/15 text-red-700 dark:text-red-300";
+  if (n > 0) return "bg-amber-500/15 text-amber-700 dark:text-amber-300";
+  return "bg-muted text-muted-foreground";
 }
