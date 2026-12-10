@@ -32,7 +32,7 @@ export type { NavCounts };
 type CountKey = keyof NavCounts;
 export type NavItem = { href: string; label: string; icon: LucideIcon; ownerOnly?: boolean; aiOnly?: boolean; count?: CountKey; urgent?: boolean };
 
-/** Daily work first; specialist tools stay available under More tools. */
+/** Three sidebar sections: Daily work, Workspaces, Tools. Owner-only items are marked per item. */
 export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boolean; items: NavItem[] }[] = [
   { label: "Daily work", items: [
     { href: "/", label: "Today", icon: Home },
@@ -51,7 +51,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
     { href: "/airnyc", label: "AIRnyc cases", icon: HeartPulse },
     { href: "/bids", label: "Government bids", icon: Gavel },
   ] },
-  { label: "More tools", secondary: true, items: [
+  { label: "Tools", items: [
     { href: "/tasks", label: "All tasks", icon: CheckSquare, count: "tasks" },
     { href: "/route", label: "Daily route", icon: Route },
     { href: "/compliance", label: "Compliance", icon: CalendarClock },
@@ -59,8 +59,6 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
     { href: "/organizations", label: "Companies", icon: Landmark },
     { href: "/campaigns", label: "Campaigns", icon: Megaphone },
     { href: "/search", label: "Ask the CRM", icon: Sparkles, aiOnly: true },
-  ] },
-  { label: "Owner tools", secondary: true, ownerOnly: true, items: [
     { href: "/invoices", label: "Invoices", icon: Receipt, ownerOnly: true },
     { href: "/reports", label: "Business analytics", icon: BarChart3, ownerOnly: true },
     { href: "/admin", label: "System health", icon: Activity, ownerOnly: true },
@@ -79,8 +77,8 @@ const ALL_NEW_ITEMS = [
 /** The "+ New" menu, without features that are switched off (lib/features.ts). */
 export const NEW_ITEMS = ALL_NEW_ITEMS.filter((i) => !HIDDEN_PATHS.includes(i.href));
 
-/** What this person sees: owner-only groups for the owner; AI-only pages only while AI is configured. */
+/** What this person sees: owner-only items for the owner; AI-only pages only while AI is configured. */
 export const groupsFor = (isOwner: boolean, ai: boolean) =>
   NAV_GROUPS.filter((g) => isOwner || !g.ownerOnly)
-    .map((g) => ({ ...g, items: g.items.filter((i) => (ai || !i.aiOnly) && !HIDDEN_PATHS.includes(i.href)) }))
+    .map((g) => ({ ...g, items: g.items.filter((i) => (isOwner || !i.ownerOnly) && (ai || !i.aiOnly) && !HIDDEN_PATHS.includes(i.href)) }))
     .filter((g) => g.items.length > 0);

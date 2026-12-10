@@ -39,7 +39,7 @@ function NavLinks({ isOwner, ai, counts, onNavigate }: { isOwner: boolean; ai: b
         <div key={g.label} className="flex flex-col gap-0.5">
           {!g.secondary && <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase">{g.label}</div>}
           {g.items.map(({ href, label, icon: Icon, count, urgent }) => {
-            // One highlight at a time: People and Companies have their own links under More tools.
+            // One highlight at a time: People and Companies have their own links under Tools.
             const active = isActive(path, href) || (href === "/inbox" && isActive(path, "/outbox"));
             const n = count ? counts[count] : 0;
             return (
