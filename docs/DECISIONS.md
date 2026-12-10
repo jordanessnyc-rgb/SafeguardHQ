@@ -1134,3 +1134,13 @@ rows, ~3.2 MB of HTML + RSC on the 40k-message test copy. The list now renders t
 (`LIST_PAGE`) plus a "Show more (N older)" link that adds 100 (`?n=`, capped at 500). The open
 conversation is always kept in the rendered list, and tab counts / totals still cover every row.
 Measured on the 40k copy: open 3.2 MB → 0.48 MB, clicking a conversation ≈ 0.6 MB.
+
+## 2026-12-10 — Calendar shows every team member's Titan calendar
+Staff asked for the team's calendars in the CRM, not only Jordan's. The web app now reads each
+`TITAN_USER_N` / `TITAN_PASSWORD_N` login (the same mailbox logins the worker uses, N = 2…9) as an extra
+CalDAV account, next to the main one (TITAN_CALDAV_* / TITAN_USER). On Calendar each calendar is named
+"<first name> · <calendar>" (first name from the CRM profile with that email), every account is asked in
+parallel with its own timeout, and one account failing only hides its own events. Events on any team
+calendar can be edited from the CRM (all staff, as the team chose whole-team visibility). CRM visits are
+still copied only to the main account's chosen calendar. Home "Today" uses your own calendar when it's
+connected. The extra logins must be set on Vercel (web app), not only on Railway (worker).

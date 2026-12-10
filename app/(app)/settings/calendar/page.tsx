@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/page-header";
 import { Status } from "@/components/status";
 import { requireOwner } from "@/lib/auth/session";
 import { schema as s } from "@/lib/db";
-import { titanCalendarFromEnv, type CalendarInfo } from "@/lib/integrations/titan-calendar";
+import { titanCalendarAccountsFromEnv, titanCalendarFromEnv, type CalendarInfo } from "@/lib/integrations/titan-calendar";
 import { saveCalendarSettings } from "./actions";
 
 export const metadata = { title: "Titan calendar" };
@@ -25,6 +25,18 @@ export default async function CalendarSettingsPage() {
     }
   }
   const hidden = new Set(cfg?.hidden ?? []);
+  // Other team members' Titan calendars (TITAN_USER_N): shown or hidden here too, but CRM visits only go to the main account.
+  const team = await Promise.all(
+    titanCalendarAccountsFromEnv()
+      .filter((a) => !a.primary)
+      .map(async (a) => {
+        try {
+          return { who: a.username, calendars: await a.titan.listCalendars(), error: null as string | null };
+        } catch (e) {
+          return { who: a.username, calendars: [] as CalendarInfo[], error: (e as Error).message };
+        }
+      }),
+  );
 
   return (
     <>
@@ -69,6 +81,9 @@ export default async function CalendarSettingsPage() {
                       </td>
                     </tr>
                   ))}
+                  {team.map((t) => (
+                    <TeamRows key={t.who} who={t.who} calendars={t.calendars} error={t.error} hidden={hidden} />
+                  ))}
                 </tbody>
               </table>
               <SubmitButton size="sm">Save</SubmitButton>
@@ -76,6 +91,31 @@ export default async function CalendarSettingsPage() {
           )}
         </CardContent>
       </Card>
+    </>
+  );
+}
+
+function TeamRows({ who, calendars, error, hidden }: { who: string; calendars: CalendarInfo[]; error: string | null; hidden: Set<string> }) {
+  return (
+    <>
+      <tr>
+        <td colSpan={3} className="pt-4 pb-1 text-xs font-medium text-muted-foreground">
+          {who}
+          {error && <span className="ml-2 text-destructive">Couldn&apos;t reach Titan: {error}</span>}
+        </td>
+      </tr>
+      {calendars.map((c) => (
+        <tr key={c.url} className="border-b last:border-0">
+          <td className="py-2">
+            <span className="mr-2 inline-block size-3 rounded-sm align-middle" style={{ background: c.color ?? "#999" }} aria-hidden />
+            {c.name}
+          </td>
+          <td className="py-2 text-center">
+            <input type="checkbox" name="show" value={c.url} defaultChecked={!hidden.has(c.url)} className="size-4 accent-primary" aria-label={`Show ${who} ${c.name} on the schedule`} />
+          </td>
+          <td className="py-2 text-center text-xs text-muted-foreground">—</td>
+        </tr>
+      ))}
     </>
   );
 }

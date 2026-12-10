@@ -17,7 +17,7 @@ import { isStale } from "@/lib/pipeline/rules";
 import { nyDate, TZ } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { agendaTime, buildAgenda, type AgendaItem } from "@/lib/dashboard/agenda";
-import { titanCalendarFromEnv } from "@/lib/integrations/titan-calendar";
+import { titanCalendarAccountsFromEnv } from "@/lib/integrations/titan-calendar";
 import { loadExternal } from "@/lib/schedule/external";
 
 const KIND: Record<NeedsKind, { label: string; className: string }> = {
@@ -166,7 +166,10 @@ export default async function Dashboard() {
   // Titan calendar events for today are read live (a Titan outage only hides them). Titan can take
   // seconds to answer, so the page doesn't wait for it: the request starts here, the page is sent with
   // visits and tasks, and the calendar events are added to the list when Titan replies (<Suspense> below).
-  const titan = loadExternal(titanCalendarFromEnv(), [today], d.hiddenCalendars);
+  // Your own Titan calendar when it's connected (matched on your login email), otherwise the main one.
+  const accounts = titanCalendarAccountsFromEnv();
+  const mine = accounts.find((a) => a.username.toLowerCase() === user.email.toLowerCase()) ?? accounts[0];
+  const titan = loadExternal(mine?.titan ?? null, [today], d.hiddenCalendars);
   const agendaWith = (events: Awaited<typeof titan>["events"]) =>
     buildAgenda({
       visits: d.stops.map((st) => ({ ...st, service: label(SERVICE_LABELS, st.serviceCode) })),

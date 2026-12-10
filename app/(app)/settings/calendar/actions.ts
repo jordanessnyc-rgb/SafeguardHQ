@@ -5,7 +5,7 @@ import { and, isNotNull } from "drizzle-orm";
 import { adminDb, schema as s } from "@/lib/db";
 import { requireOwner } from "@/lib/auth/session";
 import { safeAction, type ActionState } from "@/lib/actions";
-import { titanCalendarFromEnv } from "@/lib/integrations/titan-calendar";
+import { titanCalendarAccountsFromEnv, titanCalendarFromEnv } from "@/lib/integrations/titan-calendar";
 
 /**
  * Saves which Titan calendars the schedule shows and which one CRM visits are written to. When the
@@ -21,8 +21,10 @@ export async function saveCalendarSettings(_prev: ActionState, form: FormData): 
     const urls = new Set(calendars.map((c) => c.url));
     const writeUrl = String(form.get("writeUrl") ?? "");
     if (!urls.has(writeUrl)) throw new Error("Pick the calendar CRM visits should go to.");
+    // Show/hide covers every team member's calendars; CRM visits only go to the main account's.
+    const others = await Promise.all(titanCalendarAccountsFromEnv().filter((a) => !a.primary).map((a) => a.titan.listCalendars().catch(() => [])));
     const shown = new Set(form.getAll("show").map(String));
-    const hidden = calendars.filter((c) => !shown.has(c.url)).map((c) => c.url);
+    const hidden = [...calendars, ...others.flat()].filter((c) => !shown.has(c.url)).map((c) => c.url);
 
     const [cfg] = await user.db((tx) => tx.select({ writeUrl: s.settings.calendarWriteUrl }).from(s.settings));
     const oldUrl = cfg?.writeUrl ?? (await titan.calendarUrl());

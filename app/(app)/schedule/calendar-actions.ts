@@ -6,7 +6,7 @@ import { schema as s } from "@/lib/db";
 import { requireStaff } from "@/lib/auth/session";
 import { safeAction, type ActionState } from "@/lib/actions";
 import { deleteOccurrenceIcs, newEventIcs, updateEventIcs } from "@/lib/calendar/edit";
-import { TitanCalendar, titanCalendarFromEnv } from "@/lib/integrations/titan-calendar";
+import { TitanCalendar, titanCalendarAccountsFromEnv } from "@/lib/integrations/titan-calendar";
 import { fromNyInput } from "@/lib/time";
 
 /**
@@ -45,12 +45,15 @@ function instants(t: z.infer<typeof timing>): { start: Date; end: Date; allDay: 
   return { start, end, allDay: false };
 }
 
+/** The team member's Titan account that owns this calendar (any connected account can be edited). */
 async function titanFor(calendarUrl: string) {
-  const titan = titanCalendarFromEnv();
-  if (!titan) throw new Error("The Titan calendar isn't connected on the server (TITAN_CALDAV_ENABLED).");
-  const cal = (await titan.listCalendars()).find((c) => c.url === calendarUrl);
-  if (!cal) throw new Error("That calendar isn't one of yours.");
-  return { titan, cal };
+  const accounts = titanCalendarAccountsFromEnv();
+  if (!accounts.length) throw new Error("The Titan calendar isn't connected on the server (TITAN_CALDAV_ENABLED).");
+  for (const { titan } of accounts) {
+    const cal = (await titan.listCalendars().catch(() => [])).find((c) => c.url === calendarUrl);
+    if (cal) return { titan, cal };
+  }
+  throw new Error("That calendar isn't one of the team's.");
 }
 
 const createInput = z.object({ calendarUrl: z.url(), timing, ...text.shape });

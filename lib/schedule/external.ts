@@ -4,7 +4,7 @@
  * into one piece per day; all-day events go in the all-day row.
  */
 import type { ExternalEvent } from "@/lib/calendar/read";
-import type { CalendarInfo, TitanCalendar } from "@/lib/integrations/titan-calendar";
+import type { CalendarInfo, TitanCalendar, TitanCalendarAccount } from "@/lib/integrations/titan-calendar";
 import { fromNyInput, toNyInput } from "@/lib/time";
 import { shiftDay } from "./load";
 
@@ -32,7 +32,7 @@ export type ScheduleExternal = {
   etag: string | null;
 };
 
-export type ScheduleCalendar = { url: string; name: string; color: string | null };
+export type ScheduleCalendar = { url: string; name: string; color: string | null; owner?: string | null };
 
 const clock = (d: Date) => d.toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" }).replace(":00", "").replace(" ", "").toLowerCase();
 const date = (d: Date) => d.toLocaleDateString("en-US", { timeZone: "America/New_York", weekday: "short", month: "numeric", day: "numeric" });
@@ -111,4 +111,31 @@ export async function loadExternal(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Every team member's Titan calendars at once (each account is asked in parallel, with its own timeout).
+ * With more than one account, each calendar is named after its owner ("Ruvie · Calendar"). One account
+ * failing only hides that account's events; its error is reported with whose calendar it was.
+ */
+export async function loadTeamExternal(
+  accounts: Pick<TitanCalendarAccount, "username" | "titan">[],
+  days: string[],
+  hiddenUrls: string[],
+  names: Map<string, string> = new Map(),
+): Promise<{ calendars: ScheduleCalendar[]; events: ScheduleExternal[]; error: string | null }> {
+  if (!accounts.length) return { calendars: [], events: [], error: null };
+  const results = await Promise.all(accounts.map((a) => loadExternal(a.titan, days, hiddenUrls)));
+  const label = (username: string) => names.get(username.toLowerCase()) ?? username.split("@")[0];
+  const many = accounts.length > 1;
+  const calendars: ScheduleCalendar[] = [];
+  const events: ScheduleExternal[] = [];
+  const errors: string[] = [];
+  results.forEach((r, i) => {
+    const who = label(accounts[i].username);
+    for (const c of r.calendars) calendars.push({ ...c, name: many ? `${who} · ${c.name}` : c.name, owner: who });
+    events.push(...r.events);
+    if (r.error) errors.push(many ? `${who}: ${r.error}` : r.error);
+  });
+  return { calendars, events, error: errors.length ? errors.join("; ") : null };
 }
