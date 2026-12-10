@@ -8,7 +8,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { mentionedIds, splitMentions } from "@/lib/team/mentions";
 import { loadContactPanel } from "@/lib/team/contact-panel";
-import { filterConversations, listConversations, loadThread, markConversationRead, toggleStar, unreadByChannel } from "@/lib/team/conversations";
+import { filterConversations, listConversations, loadThread, markConversationRead, needsReply, setNeedsReply, toggleStar, unreadByChannel } from "@/lib/team/conversations";
 import { loadTagged, markMentionsSeen } from "@/lib/inbox/flags";
 import { conversationKey, keySql, addInternalNote, assignConversation, notesFor, postTeamMessage, teamMembers, unreadForNav, viewWhere } from "@/lib/team/inbox";
 import { createUser, hasTestDb, pgError, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
@@ -183,6 +183,40 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
     const theirs = await va2.as((tx) => listConversations(tx, { me: va2.id, channel: "phone" }));
     expect(theirs.find((r) => r.key === key)).toMatchObject({ unread: 2, starred: false });
     expect(await va2.as((tx) => tx.select().from(s.conversationStars))).toHaveLength(0);
+  });
+
+  it("Needs reply: automatic when they wrote last, plus 'Needs reply' / 'No reply needed' by hand for the team", async () => {
+    const [a] = await t.db.insert(s.contacts).values({ firstName: "Nora", lastName: "Newsletter", phones: ["+19295550201"] }).returning();
+    const [b] = await t.db.insert(s.contacts).values({ firstName: "Omar", lastName: "Outbound", phones: ["+19295550202"] }).returning();
+    const ka = `c:${a.id}`;
+    const kb = `c:${b.id}`;
+    const ago = (min: number) => new Date(Date.now() - min * 60_000);
+    await t.db.insert(s.activities).values([
+      { type: "SMS", direction: "INBOUND", contactId: a.id, fromAddress: "+19295550201", body: "Promo!", occurredAt: ago(10) },
+      { type: "SMS", direction: "OUTBOUND", contactId: b.id, toAddress: "+19295550202", body: "We'll call you", occurredAt: ago(10) },
+    ]);
+    const waiting = async (who = va) => filterConversations(await who.as((tx) => listConversations(tx, { me: who.id, channel: "phone" })), "team", "waiting").map((r) => r.key);
+    expect(await waiting()).toContain(ka);
+    expect(await waiting()).not.toContain(kb);
+
+    // Taken out / put in by hand — shared with the whole team.
+    await va.as(async (tx) => {
+      await setNeedsReply(tx, va.id, ka, false);
+      await setNeedsReply(tx, va.id, kb, true);
+    });
+    expect(await waiting(va2)).not.toContain(ka);
+    expect(await waiting(va2)).toContain(kb);
+
+    // A new message from them brings a dismissed one back; our reply clears a hand-set one.
+    await t.db.insert(s.activities).values([
+      { type: "SMS", direction: "INBOUND", contactId: a.id, fromAddress: "+19295550201", body: "Actually, a question", occurredAt: new Date(Date.now() + 1_000) },
+      { type: "SMS", direction: "OUTBOUND", contactId: b.id, toAddress: "+19295550202", body: "Called, all set", occurredAt: new Date(Date.now() + 1_000) },
+    ]);
+    expect(await waiting()).toContain(ka);
+    expect(await waiting()).not.toContain(kb);
+    expect(await field.as((tx) => tx.select().from(s.conversationReplyState))).toHaveLength(0);
+    expect(needsReply({ lastDirection: "OUTBOUND", lastAt: ago(5), replyFlag: true, replyFlagAt: ago(1) })).toBe(true);
+    expect(needsReply({ lastDirection: "INBOUND", lastAt: ago(5), replyFlag: false, replyFlagAt: ago(1) })).toBe(false);
   });
 
   it("thread: messages and internal comments in order", async () => {

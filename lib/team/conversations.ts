@@ -36,7 +36,30 @@ export type ConversationRow = {
   lastReadAt: Date | null;
   /** A group text: everyone in it except our own line. Null for an ordinary conversation. */
   group: string[] | null;
+  /** Set by hand: true = "Needs reply", false = "No reply needed" (see needsReply). */
+  replyFlag: boolean | null;
+  replyFlagAt: Date | null;
 };
+
+/**
+ * Needs a reply: the last thing said in the conversation came from them, not from ESS, unless
+ * someone marked it "No reply needed" after that; or someone put it in Needs reply by hand and
+ * nothing has been said since (a reply clears it, a new message from them keeps it in).
+ */
+export function needsReply(r: Pick<ConversationRow, "lastDirection" | "lastAt" | "replyFlag" | "replyFlagAt">): boolean {
+  const flagIsNewest = r.replyFlag !== null && r.replyFlagAt !== null && r.replyFlagAt.getTime() >= r.lastAt.getTime();
+  if (flagIsNewest) return r.replyFlag!;
+  return r.lastDirection === "INBOUND";
+}
+
+/** Puts a conversation in Needs reply (true) or takes it out (false), for the whole team. */
+export async function setNeedsReply(tx: Tx, me: string, key: string, value: boolean): Promise<void> {
+  const now = new Date();
+  await tx
+    .insert(s.conversationReplyState)
+    .values({ conversationKey: key, needsReply: value, updatedBy: me, updatedAt: now })
+    .onConflictDoUpdate({ target: s.conversationReplyState.conversationKey, set: { needsReply: value, updatedBy: me, updatedAt: now } });
+}
 
 const live = sql`${col(s.activities.archivedAt)} is null and not (coalesce(${col(s.activities.raw)}, '{}'::jsonb) ? 'trashed')`;
 
@@ -92,12 +115,14 @@ export async function listConversations(tx: Tx, opts: { me: string; channel: Msg
       l.type::text as last_type, l.direction::text as last_direction, l.subject as last_subject, left(l.body, 200) as snippet, l.sensitive,
       l.contact_id, ct.first_name, ct.last_name,
       case when l.direction = 'INBOUND' then l.from_address else l.to_address end as address,
-      c.unread, st.created_at is not null as starred, c.last_read_at, l.group_participants
+      c.unread, st.created_at is not null as starred, c.last_read_at, l.group_participants,
+      rs.needs_reply as reply_flag, rs.updated_at as reply_flag_at
     from c
     join co on co.key = c.key
     join ${s.activities} l on l.id = c.recent[1]
     left join ${s.contacts} ct on ct.id = l.contact_id
     left join ${s.conversationStars} st on st.user_id = ${opts.me} and st.conversation_key = c.key
+    left join ${s.conversationReplyState} rs on rs.conversation_key = c.key
     order by c.last_at desc`);
   return rows.rows.map((r) => ({
     key: String(r.key),
@@ -119,6 +144,8 @@ export async function listConversations(tx: Tx, opts: { me: string; channel: Msg
     starred: Boolean(r.starred),
     lastReadAt: r.last_read_at ? new Date(r.last_read_at as string) : null,
     group: String(r.key).startsWith("g:") ? ((r.group_participants as string[] | null) ?? []) : null,
+    replyFlag: r.reply_flag === null || r.reply_flag === undefined ? null : Boolean(r.reply_flag),
+    replyFlagAt: r.reply_flag_at ? new Date(r.reply_flag_at as string) : null,
   }));
 }
 
@@ -129,8 +156,7 @@ export async function listConversations(tx: Tx, opts: { me: string; channel: Msg
 export function filterConversations(rows: ConversationRow[], view: InboxView, tab: ConvTab, tagged: Set<string> = new Set()): ConversationRow[] {
   const scoped = rows.filter((r) => (view === "mine" ? r.mine : view === "unassigned" ? !r.owned : true));
   if (tab === "unread") return scoped.filter((r) => r.unread > 0);
-  // Needs a reply: the last thing said in the conversation came from them, not from ESS.
-  if (tab === "waiting") return scoped.filter((r) => r.lastDirection === "INBOUND");
+  if (tab === "waiting") return scoped.filter(needsReply);
   if (tab === "starred") return scoped.filter((r) => r.starred);
   if (tab === "unknown") return scoped.filter((r) => !r.contactId);
   if (tab === "mentions") return scoped.filter((r) => tagged.has(r.key));
