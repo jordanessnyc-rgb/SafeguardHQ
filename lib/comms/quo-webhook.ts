@@ -1,3 +1,4 @@
+import { notifyInbound } from "@/lib/push/notify";
 import { eq, sql } from "drizzle-orm";
 import { adminDb, schema as s } from "@/lib/db";
 import { quoFromEnv, type QuoEvent } from "@/lib/integrations/quo";
@@ -33,6 +34,7 @@ export async function handleQuoDelivery(deliveryId: string, event: QuoEvent, db 
       const send = deps ?? { quo: quoFromEnv(), mail: mailSenderFromEnv() };
       for (const id of outcome.toSend) await sendApproved(db, id, send);
     }
+    if ("notify" in outcome && outcome.notify) await notifyInbound(db, outcome.notify);
     return { ok: true, ...outcome };
   } catch (e) {
     console.error("[quo webhook]", event.type, e);

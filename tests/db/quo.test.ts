@@ -4,9 +4,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { signWebhook, verifyWebhook, WebhookVerificationError, type QuoEvent } from "@/lib/integrations/quo";
+import { conversationKey, conversationWhere } from "@/lib/inbox/conversations";
+import { listConversations, loadThread } from "@/lib/team/conversations";
 import { hasTestDb, setupTestDb, type TestDb } from "../helpers/db";
 
 const SECRET = `whsec_${randomBytes(24).toString("base64")}`;
@@ -212,5 +215,50 @@ describe.skipIf(!hasTestDb)("Quo webhook processing", () => {
     const r = await deliver({ id: "EVx", type: "call.ringing", data: { resource: {} } });
     expect(r.status).toBe(200);
     expect(r.json).toMatchObject({ handled: false });
+  });
+
+  describe("group texts", () => {
+    const groupEvent = (id: string, text: string, from: string, others: string[]): QuoEvent => {
+      const e = msgEvent(id, text, from);
+      e.data.context = { ...e.data.context, conversationId: "CNgroup1", recipientIdentifiers: ["+19293051232", ...others] };
+      return e;
+    };
+
+    it("a group text is its own conversation, not folded into the sender's", async () => {
+      await deliver(groupEvent("AC-grp-1", "Can we all meet at the building Tuesday?", "+17185550100", ["+13475550111"]));
+      await deliver(groupEvent("AC-grp-2", "Works for me", "+13475550111", ["+17185550100"]));
+      const rows = await t.db.select().from(s.activities).where(eq(s.activities.groupKey, "CNgroup1")).orderBy(s.activities.occurredAt);
+      expect(rows.map((r) => r.externalId).sort()).toEqual(["AC-grp-1", "AC-grp-2"]);
+      for (const r of rows) {
+        expect(r.groupParticipants).toEqual(["+13475550111", "+17185550100"]); // everyone but our own line
+        expect(conversationKey(r)).toBe("g:CNgroup1");
+      }
+      // Pat's one-to-one thread has the earlier direct text but neither group text.
+      const own = await t.db.select({ id: s.activities.externalId }).from(s.activities).where(and(eq(s.activities.type, "SMS"), conversationWhere(`c:${contactId}`)));
+      expect(own.map((r) => r.id)).toContain("AC-known-1");
+      expect(own.map((r) => r.id)).not.toContain("AC-grp-1");
+      // The group's thread has both people's texts, and the list shows it once with its people.
+      const thread = await loadThread(t.db as never, "g:CNgroup1", "phone");
+      expect(thread.flatMap((i) => (i.kind === "message" ? [i.a.externalId] : [])).sort()).toEqual(["AC-grp-1", "AC-grp-2"]);
+      const [viewer] = await t.db.select({ id: s.profiles.userId }).from(s.profiles).limit(1);
+      const list = await listConversations(t.db as never, { me: viewer?.id ?? randomUUID(), channel: "phone" });
+      expect(list.filter((r) => r.key === "g:CNgroup1")).toMatchObject([{ group: ["+13475550111", "+17185550100"] }]);
+    });
+
+    it("an ordinary text is never treated as a group", async () => {
+      await deliver(msgEvent("AC-solo-1", "Just me", "+17185550100"));
+      const [a] = await t.db.select().from(s.activities).where(eq(s.activities.externalId, "AC-solo-1"));
+      expect(a.groupKey).toBeNull();
+      expect(conversationKey(a)).toBe(`c:${contactId}`);
+    });
+
+    it("the migration marks group texts saved before this change, and only those", async () => {
+      // Put the two group texts back the way they used to be saved, then run the backfill.
+      await t.db.update(s.activities).set({ groupKey: null, groupParticipants: null }).where(eq(s.activities.groupKey, "CNgroup1"));
+      await t.pool.query(readFileSync("db/migrations/0054_group_texts_backfill.sql", "utf8"));
+      const fixed = await t.db.select({ id: s.activities.externalId, p: s.activities.groupParticipants }).from(s.activities).where(isNotNull(s.activities.groupKey));
+      expect(fixed.map((r) => r.id).sort()).toEqual(["AC-grp-1", "AC-grp-2"]);
+      expect(fixed[0].p).toEqual(["+13475550111", "+17185550100"]);
+    });
   });
 });

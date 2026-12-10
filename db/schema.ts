@@ -736,6 +736,10 @@ export const activities = pgTable(
     fromAddress: text("from_address"), // E.164 or email of the counterpart / sender
     toAddress: text("to_address"),
     threadKey: text("thread_key"), // email Message-ID root / Quo conversation id
+    // Group texts (more than one outside number): the Quo conversation id and everyone in it except our
+    // own line. A group is its own conversation in Messages, never folded into one person's thread.
+    groupKey: text("group_key"),
+    groupParticipants: text("group_participants").array(),
     transcript: text("transcript"),
     attachments: jsonb("attachments").$type<{ filename: string; contentType: string; size: number; storageBucket: string; storagePath: string; documentId?: string; ownerOnly?: boolean }[]>(),
     callStatus: text("call_status"),
@@ -754,6 +758,7 @@ export const activities = pgTable(
     index("activities_property_idx").on(t.propertyId, t.occurredAt),
     uniqueIndex("activities_external_uq").on(t.type, t.externalId),
     index("activities_thread_idx").on(t.threadKey),
+    index("activities_group_idx").on(t.groupKey),
     index("activities_triage_idx").on(t.triageStatus),
   ],
 );
@@ -1324,6 +1329,31 @@ export const notifications = pgTable(
     readAt: timestamp("read_at", { withTimezone: true }),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.readAt, t.createdAt)],
+);
+
+/**
+ * One row per phone or browser a staff member has switched push notifications on for. The endpoint and
+ * keys come from the browser; they only let our server (which holds the VAPID private key) send to it.
+ * The three switches are per device: what that device wants to be told about.
+ */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    endpoint: text("endpoint").notNull().unique(),
+    p256dh: text("p256dh").notNull(),
+    auth: text("auth").notNull(),
+    userAgent: text("user_agent"),
+    notifyTexts: boolean("notify_texts").notNull().default(true),
+    notifyEmails: boolean("notify_emails").notNull().default(false),
+    notifyMentions: boolean("notify_mentions").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
 );
 
 /** When each person last opened Team chat, for the unread count. */

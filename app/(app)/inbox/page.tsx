@@ -805,8 +805,8 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
 /** The default Messages view: one conversation per person/company, chat thread in the middle, client on the right. */
 type SearchParams = Awaited<PageProps<"/inbox">["searchParams"]>;
 const OUT_CHANNEL = { email: "EMAIL", phone: "SMS" } as const;
-/** The New button sits on the green header band, so it is white. */
-const NEW_BUTTON = "bg-white text-[#146432] shadow-card hover:bg-white/90";
+/** The New button sits on the dark summary card, so it is white. */
+const NEW_BUTTON = "rounded-full bg-white px-4 text-[#0c1f14] hover:bg-white/90";
 const NEW_MESSAGE = { email: { label: "New email", initial: { channel: "EMAIL" as const } }, phone: { label: "New text", initial: { channel: "SMS" as const } } };
 
 /**
@@ -816,7 +816,7 @@ const NEW_MESSAGE = { email: { label: "New email", initial: { channel: "EMAIL" a
 async function resolveChannel(user: Awaited<ReturnType<typeof requireStaff>>, sp: SearchParams): Promise<MsgChannel> {
   if (isChannel(sp.ch)) return sp.ch;
   const id = typeof sp.id === "string" && /^[0-9a-f-]{36}$/i.test(sp.id) ? sp.id : null;
-  const c = typeof sp.c === "string" && /^[cpdem]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
+  const c = typeof sp.c === "string" && /^[cpdemg]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
   if (!id && !c) return "email";
   const [row] = await user.db((tx) =>
     tx
@@ -833,7 +833,7 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
   const view: InboxView = sp.view === "mine" || sp.view === "unassigned" ? sp.view : "team";
   const tab: ConvTab = CONV_TABS.find((t) => t === sp.tab) ?? "all";
-  const c = typeof sp.c === "string" && /^[cpdem]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
+  const c = typeof sp.c === "string" && /^[cpdemg]:/.test(sp.c) ? sp.c.slice(0, 400) : null;
   const tag = tagParam(sp.tag);
   const data = await user.db(async (tx) => {
     let all = await listConversations(tx, { me: user.id, q, channel: ch });
@@ -858,6 +858,16 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       taggedKeys.delete(selected.key);
     }
     const scoped = filterConversations(all, view, "all");
+    // Names for the people in group texts (those who are CRM contacts), by phone number.
+    const groupPhones = [...new Set(all.flatMap((r) => r.group ?? []))];
+    const people: Record<string, { id: string; name: string }> = {};
+    if (groupPhones.length) {
+      const known = await tx
+        .select({ id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName, phones: s.contacts.phones })
+        .from(s.contacts)
+        .where(and(isNull(s.contacts.archivedAt), sql`${s.contacts.phones} && ${sql.param(groupPhones)}::text[]`));
+      for (const c of known) for (const ph of c.phones ?? []) if (groupPhones.includes(ph) && !people[ph]) people[ph] = { id: c.id, name: [c.firstName, c.lastName].filter(Boolean).join(" ") || ph };
+    }
     const protectedConv = thread.some((i) => i.kind === "message" && (i.a.sensitive || i.a.airnycCaseId));
     const rows = filterConversations(all, view, tab, taggedKeys);
     // Tags of the people in the list (AIRnyc-protected rows show none) and of the open conversation's person.
@@ -873,7 +883,9 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       unassigned: filterConversations(all, "unassigned", "all").length,
       selected,
       thread,
-      panel: selected?.contactId && !protectedConv ? await loadContactPanel(tx, selected.contactId, now) : null,
+      people,
+      // A group has no single client: its panel lists the people in it instead.
+      panel: selected?.contactId && !protectedConv && !selected.group ? await loadContactPanel(tx, selected.contactId, now) : null,
       assignee: selected ? ((await assignmentFor(tx, selected.key))?.assignee ?? "") : "",
       members: await teamMembers(tx),
       lines: await tx.select({ id: s.phoneLines.id, label: s.phoneLines.label, lineKey: s.phoneLines.lineKey }).from(s.phoneLines),
@@ -918,6 +930,7 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       selected={data.selected}
       thread={data.thread}
       panel={data.panel}
+      people={data.people}
       tag={tag ?? null}
       allTags={data.allTags}
       rowTags={data.rowTags}

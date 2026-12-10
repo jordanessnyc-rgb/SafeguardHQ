@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, AtSign, ChevronDown, Tags, Clock3, CornerUpLeft, EyeOff, Inbox, Lock, Mail, MailOpen, MessageSquare, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Star, UserRound, UserRoundX } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, AtSign, ChevronDown, Tags, Clock3, CornerUpLeft, EyeOff, Inbox, Lock, Mail, MailOpen, MessageSquare, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Star, UserRound, UserRoundX, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyThreadArt, Waveform } from "@/components/inbox/art";
@@ -50,7 +50,16 @@ const initials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, "").split(/\
 const AVATAR = ["from-sky-400 to-blue-600", "from-rose-400 to-pink-600", "from-violet-400 to-purple-600", "from-amber-400 to-orange-600", "from-teal-400 to-emerald-600", "from-indigo-400 to-indigo-600"];
 const tint = (name: string) => AVATAR[[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATAR.length];
 
-export function rowName(r: Pick<ConversationRow, "firstName" | "lastName" | "address"> & { key?: string }) {
+type People = Record<string, { id: string; name: string }>;
+const personLabel = (phone: string, people: People) => people[phone]?.name ?? formatPhone(phone);
+/** "Sam Sample, (347) 555-0111 +2": the people in a group text. */
+function groupName(group: string[], people: People) {
+  const names = group.map((ph) => personLabel(ph, people));
+  return names.length > 3 ? `${names.slice(0, 2).join(", ")} +${names.length - 2}` : names.join(", ") || "Group text";
+}
+
+export function rowName(r: Pick<ConversationRow, "firstName" | "lastName" | "address"> & { key?: string; group?: string[] | null }, people: People = {}) {
+  if (r.group) return groupName(r.group, people);
   const n = [r.firstName, r.lastName].filter(Boolean).join(" ");
   if (n) return n;
   // A company not in the CRM is one conversation for everyone there: show the company's domain.
@@ -58,11 +67,11 @@ export function rowName(r: Pick<ConversationRow, "firstName" | "lastName" | "add
   return r.address?.startsWith("+") ? formatPhone(r.address) : (r.address ?? "Unknown");
 }
 
-function Avatar({ name, channel, className }: { name: string; channel?: string; className?: string }) {
+function Avatar({ name, channel, className, group }: { name: string; channel?: string; className?: string; group?: boolean }) {
   const Icon = channel === "SMS" ? MessageSquare : channel === "CALL" ? PhoneCall : channel ? Mail : null;
   return (
-    <span aria-hidden className={cn("relative flex size-10 shrink-0 items-center justify-center rounded-full bg-linear-to-br text-xs font-semibold text-white shadow-xs", tint(name), className)}>
-      {initials(name)}
+    <span aria-hidden className={cn("relative flex size-10 shrink-0 items-center justify-center rounded-full bg-linear-to-br text-xs font-semibold text-white shadow-xs", group ? "from-slate-500 to-slate-700" : tint(name), className)}>
+      {group ? <Users className="size-[45%]" /> : initials(name)}
       {Icon && <Icon className="absolute -right-1 -bottom-1 size-4 rounded-full bg-card p-[3px] text-primary shadow-xs ring-1 ring-black/[0.06]" />}
     </span>
   );
@@ -102,6 +111,8 @@ export type ConversationsViewProps = {
   selected: ConversationRow | null;
   thread: ThreadItem[];
   panel: ContactPanelData | null;
+  /** CRM contacts among the people in group texts, by phone number. */
+  people: People;
   /** The "?tag=" filter (a tag id), every tag for the picker, and each listed person's tags by contact id. */
   tag: string | null;
   allTags: Tag[];
@@ -135,12 +146,15 @@ export function ConversationsView(p: ConversationsViewProps) {
   };
   const activeTag = p.allTags.find((t) => t.id === p.tag) ?? null;
   const memberName = (id: string | null) => members.find((m) => m.id === id)?.name ?? "Someone";
-  const name = selected ? rowName(selected) : "";
+  const people = p.people;
+  const group = selected?.group ?? null;
+  const name = selected ? rowName(selected, people) : "";
   const messages = thread.flatMap((i) => (i.kind === "message" ? [i.a] : []));
   const last = messages.at(-1);
   const lastInboundEmail = [...messages].reverse().find((m) => m.type === "EMAIL_IN");
   const protectedConv = messages.some((m) => m.sensitive || m.airnycCaseId);
-  const phone = selected?.address?.startsWith("+") ? selected.address : (p.panel?.contact.phones[0] ?? null);
+  // A group has no single number to call or text.
+  const phone = group ? null : selected?.address?.startsWith("+") ? selected.address : (p.panel?.contact.phones[0] ?? null);
   const emailTo = selected?.address?.includes("@") ? selected.address : (p.panel?.contact.emails[0] ?? null);
   const smsLine = last?.channelLine ? p.lines.find((l) => l.lineKey === last.channelLine) : undefined;
   const initialChannel: Channel = p.channel === "phone" ? "SMS" : "EMAIL";
@@ -158,7 +172,7 @@ export function ConversationsView(p: ConversationsViewProps) {
     <>
       {/* On a phone, an open conversation gets the whole screen. */}
       <div className={cn(selected && "hidden lg:block")}>{p.header}</div>
-      <div className="panel grid overflow-hidden lg:h-[calc(100dvh-13.25rem)] lg:min-h-[30rem] lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)_19rem]">
+      <div className="panel grid overflow-hidden rounded-3xl lg:h-[calc(100dvh-14.5rem)] lg:min-h-[30rem] lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)_19rem]">
         {/* ---------- conversation list ---------- */}
         <nav aria-label="Conversations" className={cn("flex min-h-0 min-w-0 flex-col border-r border-border/70 bg-muted/30", selected && "hidden lg:flex")}>
           <div className="space-y-2.5 px-3 pt-3">
@@ -231,7 +245,7 @@ export function ConversationsView(p: ConversationsViewProps) {
             ) : (
               <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
                 {rows.map((r) => {
-                  const n = rowName(r);
+                  const n = rowName(r, people);
                   const active = r.key === selected?.key;
                   const unread = active ? 0 : r.unread;
                   return (
@@ -239,7 +253,7 @@ export function ConversationsView(p: ConversationsViewProps) {
                       {active && <span aria-hidden className="absolute inset-y-2.5 left-0 w-1 rounded-r-full bg-primary" />}
                       <input type="checkbox" name="key" value={r.key} aria-label={`Select ${n}`} className={cn("mt-3.5 size-3.5 shrink-0 accent-primary transition-opacity lg:opacity-40 lg:group-hover:opacity-100 lg:checked:opacity-100 lg:focus-visible:opacity-100")} />
                       <Link href={href({ c: r.key })} scroll={false} className="flex min-w-0 flex-1 gap-2.5">
-                        <Avatar name={n} channel={r.lastType === "SMS" ? "SMS" : r.lastType === "CALL" ? "CALL" : "EMAIL"} />
+                        <Avatar name={n} group={Boolean(r.group)} channel={r.lastType === "SMS" ? "SMS" : r.lastType === "CALL" ? "CALL" : "EMAIL"} />
                         <span className="min-w-0 flex-1">
                           <span className="flex items-baseline gap-2">
                             <span className={cn("truncate text-sm", unread ? "font-bold" : "font-semibold")}>{n}</span>
@@ -252,6 +266,7 @@ export function ConversationsView(p: ConversationsViewProps) {
                               {r.sensitive ? "AIRnyc — protected" : r.lastType === "CALL" ? (r.lastDirection === "OUTBOUND" ? "You called" : "Call") : r.lastDirection === "OUTBOUND" ? `You: ${r.snippet ?? ""}` : r.snippet || r.lastSubject || "(no text)"}
                             </span>
                           </span>
+                          {r.group && <span className="mt-1 mr-1 inline-flex items-center gap-1 rounded-full bg-slate-100 px-1.5 text-[10px] leading-4 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200"><Users aria-hidden className="size-2.5" /> Group · {r.group.length}</span>}
                           {r.owner && <span className="mt-1 inline-block max-w-full truncate rounded-full bg-muted px-1.5 text-[10px] leading-4 font-medium text-muted-foreground">{r.owner === me ? "Yours" : memberName(r.owner)}</span>}
                           {r.contactId && !r.sensitive && <TagRow tags={p.rowTags[r.contactId]} className="mt-1 [&>span]:h-5 [&>span]:text-[10px]" />}
                         </span>
@@ -284,15 +299,15 @@ export function ConversationsView(p: ConversationsViewProps) {
             <>
               <div className="flex items-center gap-3 bg-card px-4 pt-3 pb-2.5">
                 <Link href={href({ c: null })} aria-label="Back to all conversations" className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "-ml-1.5 lg:hidden")}><ArrowLeft /></Link>
-                <Avatar name={name} className="size-11 text-sm" />
+                <Avatar name={name} group={Boolean(group)} className="size-11 text-sm" />
                 <div className="min-w-0 flex-1">
-                  {selected.contactId ? (
+                  {selected.contactId && !group ? (
                     <Link href={`/contacts/${selected.contactId}`} className="block truncate text-base font-semibold hover:underline">{name}</Link>
                   ) : (
                     <span className="block truncate text-base font-semibold">{name}</span>
                   )}
                   <span className="block truncate text-xs text-muted-foreground">
-                    {[p.panel?.contact.orgName, selected.address?.startsWith("+") ? formatPhone(selected.address) : selected.address].filter(Boolean).join(" · ")}
+                    {group ? `Group text · ${group.length} people` : [p.panel?.contact.orgName, selected.address?.startsWith("+") ? formatPhone(selected.address) : selected.address].filter(Boolean).join(" · ")}
                   </span>
                 </div>
                 <form action={toggleStarAction.bind(null, selected.key)}>
@@ -336,10 +351,13 @@ export function ConversationsView(p: ConversationsViewProps) {
                       const missed = a.type === "CALL" && /miss|no.?answer/i.test(a.callStatus ?? "");
                       const CallIcon = missed ? PhoneMissed : out ? PhoneOutgoing : PhoneIncoming;
                       const sms = a.type === "SMS" && !a.sensitive;
+                      // In a group, say who sent each incoming text.
+                      const sender = group && !out && a.fromAddress ? personLabel(a.fromAddress, people) : null;
                       return (
                         <div key={a.id} className={cn("flex items-end gap-2", out && "flex-row-reverse")}>
-                          {!out && <Avatar name={name} className="size-7 text-[10px]" />}
+                          {!out && <Avatar name={sender ?? name} className="size-7 text-[10px]" />}
                           <div className={cn("flex max-w-[82%] min-w-0 flex-col gap-1", out ? "items-end" : "items-start")}>
+                            {sender && <span className="px-1 text-[11px] font-semibold text-foreground/70">{sender}</span>}
                             <div
                               className={cn(
                                 "max-w-full text-left text-sm shadow-xs",
@@ -409,6 +427,11 @@ export function ConversationsView(p: ConversationsViewProps) {
 
               {protectedConv ? (
                 <p className="border-t p-3 text-sm text-muted-foreground">AIRnyc conversation: reply from the message itself so it stays sealed.</p>
+              ) : group ? (
+                <>
+                  <p className="flex items-center gap-2 border-t bg-muted/40 px-4 py-2 text-xs text-muted-foreground"><Users aria-hidden className="size-3.5 shrink-0" /> Reply to a group text from the Quo app for now. Internal comments below stay in the team.</p>
+                  <ConversationComposer action={sendInConversationAction.bind(null, last!.id)} initial="INTERNAL" sms={null} email={null} internal members={members} me={me} context={{ jobId: last?.jobId }} />
+                </>
               ) : last?.contactId && p.panel?.contact.doNotContact ? (
                 <p className="border-t p-3 text-sm text-destructive">{name} is marked do-not-contact.</p>
               ) : (
@@ -432,6 +455,22 @@ export function ConversationsView(p: ConversationsViewProps) {
           <aside aria-label="Client" className="hidden min-h-0 overflow-y-auto border-l border-border/70 bg-muted/10 p-4 xl:block">
             {protectedConv ? (
               <p className="text-xs text-muted-foreground">AIRnyc member details stay in the AIRnyc case.</p>
+            ) : group ? (
+              <div>
+                <h2 className="font-semibold">Group text</h2>
+                <p className="text-xs text-muted-foreground">{group.length} people, plus your line</p>
+                <ul className="mt-3 space-y-2">
+                  {group.map((ph) => (
+                    <li key={ph} className="flex items-center gap-2.5">
+                      <Avatar name={personLabel(ph, people)} className="size-8 text-[10px]" />
+                      <span className="min-w-0 text-sm">
+                        {people[ph] ? <Link href={`/contacts/${people[ph].id}`} className="block truncate font-medium hover:underline">{people[ph].name}</Link> : <span className="block truncate font-medium">Not in CRM</span>}
+                        <a href={`tel:${ph}`} className="block text-xs text-muted-foreground hover:underline">{formatPhone(ph)}</a>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : p.panel ? (
               <ContactPanel data={p.panel} members={members} me={me} now={now} tags={p.rowTags[p.panel.contact.id] ?? []} allTags={p.allTags} />
             ) : (

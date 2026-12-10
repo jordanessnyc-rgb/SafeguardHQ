@@ -1018,6 +1018,56 @@ team sees these emails in the Team inbox (Andrea confirmed "Whole team"), and My
 the person's login address (lib/team/inbox.ts). The one-off HTML backfill stays on the main mailbox.
 Spec §6.3 assumed forwarding into one CRM mailbox; Titan app passwords (2FA on) make direct reads safe.
 
+## 2026-12-09 — Messages header matches Today
+
+Jordan asked for Messages to match the Today page. The green header band is replaced by the same dark
+summary card (title, description, New button) with the counts as white cards beside it. Looks only;
+`components/inbox/messages-header.tsx`, used by conversations, the filing boxes and Drafts & approvals.
+
+## 2026-12-09 — Push notifications (web push)
+
+Jordan asked for push notifications. Staff can switch them on per device from the bell in the menu
+(desktop browsers, Android, and iPhone once the CRM is on the home screen).
+
+- **What notifies.** New inbound texts and missed calls; @mentions and "assigned to you"; emails only if
+  that device asks for them (off by default: volume). A text/call/email goes to whoever the conversation
+  is assigned to, or to the whole team when nobody is.
+- **What a notification says.** Sender and the start of a text; sender and subject for an email. An
+  AIRnyc / protected message says only "New protected message": no name, number, subject or text leaves
+  the CRM (CLAUDE.md rule 5; tested in `tests/db/push.test.ts`). Nothing about pricing is ever pushed.
+- **Never to clients.** Push goes to OWNER and VA devices only. Subcontractors cannot register a device
+  (RLS, migration 0052); nobody can read anyone else's devices.
+- **Not news, no push.** Anything older than 15 minutes is skipped, so a first mailbox sync or a history
+  import doesn't flood phones. A re-delivered Quo webhook doesn't notify twice (`xmax = 0`).
+- **Failure is quiet.** A failed push never breaks a webhook, a mail import or a save. A device the push
+  service reports as gone is forgotten.
+- **Off until configured.** Needs three VAPID settings on both Vercel and the worker (RUNBOOK "Push
+  notifications"). `public/sw.js` handles push only and caches nothing.
+- Library: `web-push` 4 (named exports; a default import fails at build). Followed the Next.js PWA guide
+  in `node_modules/next/dist/docs` rather than older examples.
+
+## 2026-12-09 — Group texts are their own conversations
+
+Jordan noticed Phone & texts didn't show group chats. They were arriving, but each text in a group was
+filed under whoever sent it, as if it were one-to-one, so a group was scattered across people's threads.
+
+- **Quo docs checked (API version 2026-03-30).** A text webhook's `context` carries `senderIdentifier`,
+  `recipientIdentifiers` (array) and `conversationId`; there is no `participants` field on text events
+  (calls have one). The docs do not say that `recipientIdentifiers` lists every group member, and do not
+  describe how a reply to a group is routed. Sending accepts up to 10 numbers in `to`.
+- **Rule.** A text is a group text when sender + recipients, minus every line of ours, is more than one
+  number (`groupOf` in `lib/comms/quo-events.ts`). It is saved with `group_key` (the Quo conversation id)
+  and `group_participants`. Conversation key `g:<id>` comes first, so a group is one conversation in
+  Messages; a person's own thread leaves their group texts out. Nothing is called a group when we have
+  no lines on file (we couldn't tell our number from a participant).
+- **Past texts.** Migration 0054 marks group texts already saved, from the stored Quo event. AIRnyc-line
+  texts keep no stored event, so old AIRnyc group texts stay where they were; new ones are grouped.
+- **Replying.** Not from the CRM yet: the reply box on a group offers internal comments only and points
+  to the Quo app. Sending one text to several clients is a client-communication decision for Jordan,
+  and Quo doesn't document reply routing. To revisit once Jordan decides.
+- The screen shows who sent each text, a Group badge in the list, and the people in the side panel
+  (linked to their contact when they are in the CRM).
+
 ## 2026-12-10 — One-time import of past emails per mailbox
 
 Ruvie's own mailbox started syncing "from now" and she asked for her past messages. `TITAN_HISTORY_DAYS`
