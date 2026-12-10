@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, AtSign, ChevronDown, Tags, Clock3, CornerUpLeft, EyeOff, Inbox, Lock, Mail, MailOpen, MessageSquare, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Star, UserRound, UserRoundX, Users } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, AtSign, CheckCheck, ChevronDown, Tags, Clock3, CornerUpLeft, EyeOff, Inbox, Lock, Mail, MailOpen, MessageSquare, Phone, PhoneCall, PhoneIncoming, PhoneMissed, PhoneOutgoing, Reply, Search, Star, UserRound, UserRoundX, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyThreadArt, Waveform } from "@/components/inbox/art";
@@ -10,7 +10,7 @@ import { fmtDate } from "@/lib/labels";
 import { formatPhone } from "@/lib/phone";
 import { TZ } from "@/lib/time";
 import type { ContactPanelData } from "@/lib/team/contact-panel";
-import type { ConversationRow, ConvTab, ThreadItem } from "@/lib/team/conversations";
+import { needsReply, type ConversationRow, type ConvTab, type ThreadItem } from "@/lib/team/conversations";
 import type { InboxView } from "@/lib/team/inbox";
 import type { Member } from "@/lib/team/mentions";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ import type { Tag } from "@/lib/tag-style";
 import { AssignForm } from "./assign-form";
 import { ConversationComposer, SelectAll, type Channel } from "./conversations-client";
 import type { MsgChannel } from "@/lib/inbox/channel";
-import { assignConversationAction, markReadAction, sendInConversationAction, toggleStarAction } from "./team-actions";
+import { assignConversationAction, markReadAction, sendInConversationAction, setNeedsReplyAction, toggleStarAction } from "./team-actions";
 import { addMessageTaskAction } from "./side-actions";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Input } from "@/components/ui/input";
@@ -310,6 +310,19 @@ export function ConversationsView(p: ConversationsViewProps) {
                     {group ? `Group text · ${group.length} people` : [p.panel?.contact.orgName, selected.address?.startsWith("+") ? formatPhone(selected.address) : selected.address].filter(Boolean).join(" · ")}
                   </span>
                 </div>
+                {needsReply(selected) ? (
+                  <form action={setNeedsReplyAction.bind(null, selected.key, false)}>
+                    <button type="submit" title="Take this out of Needs reply" className={cn(buttonVariants({ size: "sm", variant: "outline" }))}>
+                      <CheckCheck /> <span className="hidden sm:inline">No reply needed</span>
+                    </button>
+                  </form>
+                ) : (
+                  <form action={setNeedsReplyAction.bind(null, selected.key, true)}>
+                    <button type="submit" title="Put this in Needs reply" className={cn(buttonVariants({ size: "sm", variant: "outline" }))}>
+                      <Reply /> <span className="hidden sm:inline">Needs reply</span>
+                    </button>
+                  </form>
+                )}
                 <form action={toggleStarAction.bind(null, selected.key)}>
                   <button type="submit" aria-label={selected.starred ? "Unstar" : "Star"} className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }))}>
                     <Star className={cn(selected.starred && "fill-amber-400 text-amber-500")} />

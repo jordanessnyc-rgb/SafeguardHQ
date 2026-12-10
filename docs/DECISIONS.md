@@ -1079,3 +1079,12 @@ skips anything already in the CRM. Old mail goes in with `historical: true`: tri
 or website-form lead, EMSL result or other automation, because that mail was already acted on when it
 arrived. Contact/job/property linking is the same as for new mail.
 
+## 2026-12-10 — "Needs reply" can be set by hand
+
+Messages → Needs reply stays automatic (the client wrote last; Andrea chose to keep it for all
+conversations) and each conversation now has a **Needs reply** / **No reply needed** button.
+The choice is team-wide (table `conversation_reply_state`, staff-only RLS, like assignments) and
+only counts while it is newer than the conversation's last message: a new message from the client
+brings a dismissed conversation back, and ESS replying clears a hand-set "Needs reply", so nothing
+needs cleaning up later.
+

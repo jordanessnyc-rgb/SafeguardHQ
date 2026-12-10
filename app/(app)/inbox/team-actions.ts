@@ -9,7 +9,7 @@ import { pushNewNotifications } from "@/lib/push/notify";
 import { requireStaff } from "@/lib/auth/session";
 import { safeAction, type ActionState } from "@/lib/actions";
 import { addInternalNote, assignConversation, teamMembers } from "@/lib/team/inbox";
-import { markConversationRead, toggleStar } from "@/lib/team/conversations";
+import { markConversationRead, setNeedsReply, toggleStar } from "@/lib/team/conversations";
 import { isChannel } from "@/lib/inbox/channel";
 import { composeMessage } from "@/app/(app)/comms/actions";
 
@@ -62,6 +62,13 @@ const keySchema = z.string().min(3).max(400).regex(/^[cpdemg]:/);
 export async function toggleStarAction(key: string) {
   const user = await requireStaff();
   await user.db((tx) => toggleStar(tx, user.id, keySchema.parse(key)));
+  revalidatePath("/inbox");
+}
+
+/** "Needs reply" / "No reply needed" on a conversation (shared by the team). */
+export async function setNeedsReplyAction(key: string, value: boolean) {
+  const user = await requireStaff();
+  await user.db((tx) => setNeedsReply(tx, user.id, keySchema.parse(key), value));
   revalidatePath("/inbox");
 }
 

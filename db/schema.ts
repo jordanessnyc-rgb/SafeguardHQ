@@ -1390,6 +1390,18 @@ export const conversationStars = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.conversationKey] })],
 );
 
+/**
+ * Messages → Needs reply, set by hand (team-wide). true = "Needs reply" even if ESS wrote last;
+ * false = "No reply needed". Only counts while no newer message has come or gone since `updatedAt`
+ * (a reply clears a "needs reply"; a new message from the client brings back a dismissed one).
+ */
+export const conversationReplyState = pgTable("conversation_reply_state", {
+  conversationKey: text("conversation_key").primaryKey(),
+  needsReply: boolean("needs_reply").notNull(),
+  updatedBy: uuid("updated_by").references(() => profiles.userId, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // ---------------------------------------------------------------------------
 // Boards (Workspaces → Boards): Monday-style boards the team builds themselves.
 // A board has groups (colored sections), columns (typed: text, status, person…) and items (rows);
