@@ -1115,3 +1115,14 @@ needs cleaning up later.
   screenshot says what failed.
 - `/inbox?timing=1` shows how long each step of Messages took on the server, so slowness on the live
   site can be pinned down from a screenshot (no access to Vercel logs from Claude's sessions).
+
+## 2026-12-10 — Faster Calendar (reuse the Titan sign-in) and Messages (parallel reads)
+
+- **Calendar:** every visit signed in to Titan's CalDAV from scratch (tsdav account discovery: three
+  PROPFINDs one after another), twice (calendar list and events), before asking for the week's events.
+  The signed-in client is now kept per server process for 10 minutes like the calendar list already was
+  (never a failed sign-in; keyed by login and fetch function). A visit now costs one REPORT per calendar.
+- **Messages:** the conversation list (with the open conversation), the small lookups (tags, team, phone
+  lines, templates, counts) and the unread counts now run at the same time on separate connections
+  instead of one after another. The unread count is read in parallel with "mark as read", so the
+  just-opened conversation's unread messages are subtracted by hand.

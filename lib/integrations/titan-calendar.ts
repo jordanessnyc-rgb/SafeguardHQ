@@ -17,6 +17,11 @@ export type CalendarInfo = { url: string; name: string; color: string | null };
 // Discovery (a few PROPFINDs) is cached per server process; calendars rarely change.
 const DISCOVERY_TTL = 10 * 60_000;
 let discovered: { key: string; at: number; calendars: Promise<CalendarInfo[]> } | null = null;
+// Signing in (tsdav's account discovery: three PROPFINDs to Titan, one after the other) is also kept per
+// server process, so a Calendar visit costs one REPORT per calendar instead of 6+ round trips first.
+// Keyed by the fetch function too, so tests with their own fake server never share a client.
+type DavClient = Awaited<ReturnType<typeof createDAVClient>>;
+const clients = new WeakMap<typeof fetch, Map<string, { at: number; client: Promise<DavClient> }>>();
 
 export type CalendarConfig = { serverUrl: string; username: string; password: string; calendarUrl?: string; calendarName?: string };
 
@@ -51,14 +56,22 @@ export class TitanCalendar implements CalendarSink {
     return `Basic ${Buffer.from(`${this.cfg.username}:${this.cfg.password}`).toString("base64")}`;
   }
 
-  private client() {
-    return createDAVClient({
+  private client(): Promise<DavClient> {
+    let byKey = clients.get(this.fetchImpl);
+    if (!byKey) clients.set(this.fetchImpl, (byKey = new Map()));
+    const key = `${this.cfg.serverUrl}|${this.cfg.username}|${this.cfg.password}`;
+    const hit = byKey.get(key);
+    if (hit && Date.now() - hit.at < DISCOVERY_TTL) return hit.client;
+    const client = createDAVClient({
       serverUrl: this.cfg.serverUrl,
       credentials: { username: this.cfg.username, password: this.cfg.password },
       authMethod: "Basic",
       defaultAccountType: "caldav",
       fetch: this.fetchImpl,
     });
+    byKey.set(key, { at: Date.now(), client });
+    client.catch(() => byKey.delete(key)); // don't keep a failed sign-in
+    return client;
   }
 
   /** Every event calendar in the mailbox, with Titan's display name and color. */

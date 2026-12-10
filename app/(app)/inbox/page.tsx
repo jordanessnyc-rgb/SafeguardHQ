@@ -839,7 +839,9 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
   const tag = tagParam(sp.tag);
   const sw = stopwatch(sp.timing === "1");
   const pageStart = performance.now();
-  const data = await sw.step("whole database part", () => user.db(async (tx) => {
+  // Three independent reads at once, each on its own connection: the conversation list (and the open
+  // conversation), the small lookups, and the unread counts. One after another they added up.
+  const [main, side, unreadRaw] = await sw.step("whole database part", () => Promise.all([user.db(async (tx) => {
     let all = await sw.step("conversation list", () => listConversations(tx, { me: user.id, q, channel: ch }));
     if (tag) {
       // "Tagged …" filter: only conversations with a person carrying that tag.
@@ -881,7 +883,6 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
     const tagMap = await sw.step("tags", () => tagsForMany(tx, "contact", contactIds));
     return {
       rows,
-      allTags: await sw.step("tag list", () => listTags(tx)),
       rowTags: Object.fromEntries(tagMap) as Record<string, Tag[]>,
       tabCounts: Object.fromEntries(
         CONV_TABS.map((t) => [t, t === "unread" ? scoped.reduce((n, r) => n + (r.key === selected?.key ? 0 : r.unread), 0) : filterConversations(all, view, t, taggedKeys).length]),
@@ -893,16 +894,22 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
       // A group has no single client: its panel lists the people in it instead.
       panel: selected?.contactId && !protectedConv && !selected.group ? await sw.step("contact panel", () => loadContactPanel(tx, selected.contactId!, now)) : null,
       assignee: selected ? ((await assignmentFor(tx, selected.key))?.assignee ?? "") : "",
+    };
+  }),
+  user.db(async (tx) => ({
+      allTags: await sw.step("tag list", () => listTags(tx)),
       members: await sw.step("team members", () => teamMembers(tx)),
       lines: await tx.select({ id: s.phoneLines.id, label: s.phoneLines.label, lineKey: s.phoneLines.lineKey }).from(s.phoneLines),
       templates: await tx.select({ key: s.messageTemplates.key, name: s.messageTemplates.name, channel: s.messageTemplates.channel }).from(s.messageTemplates).where(eq(s.messageTemplates.active, true)),
       defaultFromEmail: (await tx.select({ v: s.settings.defaultFromEmail }).from(s.settings))[0]?.v ?? "sales@ess-nyc.com",
       toFile: (await sw.step("to file count", () => tx.select({ n: count() }).from(s.activities).where(and(inboxReviewWhere, inArray(s.activities.type, [...CHANNEL_TYPES[ch]])))))[0].n,
       toApprove: (await tx.select({ n: count() }).from(s.outboundMessages).where(and(inArray(s.outboundMessages.status, [...OUTBOX_WAITING]), eq(s.outboundMessages.channel, OUT_CHANNEL[ch]))))[0].n,
-      // After the read marker above, so the conversation just opened no longer counts.
-      channelUnread: await sw.step("unread counts", () => unreadByChannel(tx, user.id)),
-    };
-  }));
+  })),
+  user.db((tx) => sw.step("unread counts", () => unreadByChannel(tx, user.id))),
+  ]));
+  // Read at the same time as the conversation is marked read, so take the one just opened off by hand.
+  const channelUnread = { ...unreadRaw, [ch]: Math.max(0, unreadRaw[ch] - (main.selected?.unread ?? 0)) };
+  const data = { ...main, ...side, channelUnread };
   if (sw.on) await sw.step("menu badges (every page)", () => user.db((tx) => navCounts(tx, user.id)));
   const composeProps = { lines: data.lines.map((l) => ({ id: l.id, label: l.label })), templates: data.templates, defaultFromEmail: data.defaultFromEmail, isOwner: user.role === "OWNER" };
   const what = ch === "phone" ? "texts and calls" : "emails";
