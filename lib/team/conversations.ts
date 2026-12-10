@@ -52,16 +52,18 @@ export function needsReply(r: Pick<ConversationRow, "lastDirection" | "lastAt" |
   return r.lastDirection === "INBOUND";
 }
 
-/** Puts a conversation in Needs reply (true) or takes it out (false), for the whole team. */
-export async function setNeedsReply(tx: Tx, me: string, key: string, value: boolean): Promise<void> {
+/** Puts conversations in Needs reply (true) or takes them out (false), for the whole team. */
+export async function setNeedsReply(tx: Tx, me: string, key: string | string[], value: boolean): Promise<void> {
+  const keys = [...new Set(Array.isArray(key) ? key : [key])];
+  if (!keys.length) return;
   const now = new Date();
   await tx
     .insert(s.conversationReplyState)
-    .values({ conversationKey: key, needsReply: value, updatedBy: me, updatedAt: now })
+    .values(keys.map((k) => ({ conversationKey: k, needsReply: value, updatedBy: me, updatedAt: now })))
     .onConflictDoUpdate({ target: s.conversationReplyState.conversationKey, set: { needsReply: value, updatedBy: me, updatedAt: now } });
 }
 
-const live = sql`${col(s.activities.archivedAt)} is null and not (coalesce(${col(s.activities.raw)}, '{}'::jsonb) ? 'trashed')`;
+const live = sql`${col(s.activities.archivedAt)} is null and not ${col(s.activities.trashed)}`;
 
 /** The viewer's read marker for each conversation in a channel (newest of the channel's own and a pre-split one). */
 const readsCte = (me: string, ch: MsgChannel) => sql`
@@ -194,7 +196,7 @@ export async function loadThread(tx: Tx, key: string, channel: MsgChannel): Prom
   const messages = await tx
     .select()
     .from(s.activities)
-    .where(and(inArray(s.activities.type, [...CHANNEL_TYPES[channel]]), conversationWhere(key), sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`))
+    .where(and(inArray(s.activities.type, [...CHANNEL_TYPES[channel]]), conversationWhere(key), eq(s.activities.trashed, false)))
     .orderBy(asc(s.activities.occurredAt))
     .limit(300);
   const notes = await notesFor(tx, key, messages.map((m) => m.id));
@@ -213,6 +215,35 @@ export async function markConversationRead(tx: Tx, me: string, keys: string[], c
     .insert(s.conversationReads)
     .values(keys.map((k) => ({ userId: me, conversationKey: readKey(k, channel), lastReadAt: now })))
     .onConflictDoUpdate({ target: [s.conversationReads.userId, s.conversationReads.conversationKey], set: { lastReadAt: now } });
+}
+
+/**
+ * Marks conversations unread again for the viewer in one channel: the read marker goes back to just before
+ * each one's newest incoming message, so that message counts as unread. (A conversation with no incoming
+ * message in the channel has nothing to be unread and is left as it is.)
+ */
+export async function markConversationUnread(tx: Tx, me: string, keys: string[], channel: MsgChannel) {
+  if (!keys.length) return;
+  const res = await tx.execute<{ key: string; last_in: string }>(sql`
+    select ${keySql} as key, max(${col(s.activities.occurredAt)}) as last_in
+    from ${s.activities}
+    where ${channelTypeSql(channel)} and ${col(s.activities.direction)} = 'INBOUND' and ${keySql} in ${sql`(${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`}
+    group by 1`);
+  const rows = res.rows.map((r) => ({ key: String(r.key), at: new Date(new Date(r.last_in).getTime() - 1000) }));
+  if (!rows.length) return;
+  // The older shared marker (no channel suffix) also counts as "read", so it goes too.
+  await tx.delete(s.conversationReads).where(and(eq(s.conversationReads.userId, me), inArray(s.conversationReads.conversationKey, rows.map((r) => r.key))));
+  await tx
+    .insert(s.conversationReads)
+    .values(rows.map((r) => ({ userId: me, conversationKey: readKey(r.key, channel), lastReadAt: r.at })))
+    .onConflictDoUpdate({ target: [s.conversationReads.userId, s.conversationReads.conversationKey], set: { lastReadAt: sql`excluded.last_read_at` } });
+}
+
+/** Stars (true) or unstars (false) several conversations for the viewer. */
+export async function setStars(tx: Tx, me: string, keys: string[], on: boolean) {
+  if (!keys.length) return;
+  if (on) await tx.insert(s.conversationStars).values(keys.map((k) => ({ userId: me, conversationKey: k }))).onConflictDoNothing();
+  else await tx.delete(s.conversationStars).where(and(eq(s.conversationStars.userId, me), inArray(s.conversationStars.conversationKey, keys)));
 }
 
 /** Stars or unstars a conversation for the viewer. Returns the new state. */

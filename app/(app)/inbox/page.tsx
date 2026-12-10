@@ -118,7 +118,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   // Unread / Read / Starred are personal (lib/inbox/flags.ts).
   const show: Show = SHOW.find((v) => v === sp.show) ?? "all";
   const search: SQL | undefined = q ? or(ilike(s.activities.subject, `%${q}%`), ilike(s.activities.body, `%${q}%`), ilike(s.activities.fromAddress, `%${q}%`), ilike(s.activities.toAddress, `%${q}%`)) : undefined;
-  const notTrashed = sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`;
+  const notTrashed = eq(s.activities.trashed, false);
   const boxWhere: Record<MessageBox, SQL | undefined> = {
     review: inboxReviewWhere,
     inbox: and(inArray(s.activities.type, ["EMAIL_IN", "SMS"]), eq(s.activities.direction, "INBOUND"), isNull(s.activities.archivedAt)),

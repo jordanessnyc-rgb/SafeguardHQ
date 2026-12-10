@@ -1,0 +1,2 @@
+ALTER TABLE "activities" ADD COLUMN "trashed" boolean GENERATED ALWAYS AS (coalesce(raw, '{}'::jsonb) ? 'trashed') STORED NOT NULL;--> statement-breakpoint
+CREATE INDEX "activities_live_recent_idx" ON "activities" USING btree ("occurred_at") WHERE archived_at is null and not trashed;

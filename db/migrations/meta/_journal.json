@@ -400,6 +400,13 @@
       "when": 1796901231666,
       "tag": "0056_conversation_reply_state_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796901982544,
+      "tag": "0057_activities_trashed_column",
+      "breakpoints": true
     }
   ]
 }

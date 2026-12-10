@@ -730,6 +730,8 @@ export const activities = pgTable(
     externalId: text("external_id"),
     externalUrl: text("external_url"),
     raw: jsonb("raw"),
+    // Kept in step with raw automatically: lists check this instead of reading every email's raw headers.
+    trashed: boolean("trashed").notNull().generatedAlwaysAs(sql`coalesce(raw, '{}'::jsonb) ? 'trashed'`),
     aiClassification: jsonb("ai_classification"),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
     // --- Phase 2 ---
@@ -759,6 +761,8 @@ export const activities = pgTable(
     uniqueIndex("activities_external_uq").on(t.type, t.externalId),
     index("activities_thread_idx").on(t.threadKey),
     index("activities_group_idx").on(t.groupKey),
+    // Messages and the unread badges: recent messages that aren't archived or deleted.
+    index("activities_live_recent_idx").on(t.occurredAt).where(sql`archived_at is null and not trashed`),
     index("activities_triage_idx").on(t.triageStatus),
   ],
 );

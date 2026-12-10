@@ -17,9 +17,9 @@ import { cn } from "@/lib/utils";
 import { TagChip, TagRow } from "@/components/tag-chip";
 import type { Tag } from "@/lib/tag-style";
 import { AssignForm } from "./assign-form";
-import { ConversationComposer, SelectAll, type Channel } from "./conversations-client";
+import { BulkBar, ConversationComposer, type Channel } from "./conversations-client";
 import type { MsgChannel } from "@/lib/inbox/channel";
-import { assignConversationAction, markReadAction, sendInConversationAction, setNeedsReplyAction, toggleStarAction } from "./team-actions";
+import { assignConversationAction, bulkConversationAction, sendInConversationAction, setNeedsReplyAction, toggleStarAction } from "./team-actions";
 import { addMessageTaskAction } from "./side-actions";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Input } from "@/components/ui/input";
@@ -231,12 +231,9 @@ export function ConversationsView(p: ConversationsViewProps) {
               );
             })}
           </div>
-          <form action={markReadAction} className="flex min-h-0 flex-1 flex-col">
+          <form action={bulkConversationAction} className="flex min-h-0 flex-1 flex-col">
             <input type="hidden" name="ch" value={p.channel} />
-            <div className="flex items-center justify-between border-b px-3 py-1.5">
-              <SelectAll />
-              <button type="submit" className="text-xs font-medium text-primary hover:underline">Mark as read</button>
-            </div>
+            <BulkBar />
             {rows.length === 0 ? (
               <div className="flex flex-col items-center px-6 py-10 text-center">
                 <EmptyThreadArt className="w-36 opacity-80" />

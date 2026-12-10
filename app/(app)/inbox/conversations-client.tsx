@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { EyeOff, Mail, MessageSquare, Send } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCheck, EyeOff, Mail, MailOpen, MessageSquare, Reply, Send, Star, StarOff } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/forms";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -10,17 +10,76 @@ import { formatPhone } from "@/lib/phone";
 import type { Member } from "@/lib/team/mentions";
 import { cn } from "@/lib/utils";
 
-/** "Select all" for the conversation list: ticks every row checkbox in the same form. */
-export function SelectAll() {
+const BULK = [
+  { op: "read", label: "Mark as read", icon: MailOpen },
+  { op: "unread", label: "Mark as unread", icon: Mail },
+  { op: "star", label: "Star", icon: Star },
+  { op: "unstar", label: "Unstar", icon: StarOff },
+  { op: "needs_reply", label: "Needs reply", icon: Reply },
+  { op: "no_reply", label: "No reply needed", icon: CheckCheck },
+] as const;
+
+/**
+ * The bar above the conversation list: "Select all", and once rows are ticked, what to do with them
+ * (read / unread, star / unstar, Needs reply / No reply needed). Each button submits the list's form.
+ */
+export function BulkBar() {
+  const bar = useRef<HTMLDivElement>(null);
+  const all = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState(0);
+  useEffect(() => {
+    const form = bar.current?.closest("form");
+    if (!form) return;
+    const boxes = () => [...form.querySelectorAll<HTMLInputElement>('input[name="key"]')];
+    const sync = () => {
+      const b = boxes();
+      const n = b.filter((x) => x.checked).length;
+      setPicked(n);
+      if (all.current) {
+        all.current.checked = n > 0 && n === b.length;
+        all.current.indeterminate = n > 0 && n < b.length;
+      }
+    };
+    sync();
+    // After an action the form is reset (all unticked), which fires no "change".
+    const reset = () => setTimeout(sync);
+    form.addEventListener("change", sync);
+    form.addEventListener("reset", reset);
+    return () => (form.removeEventListener("change", sync), form.removeEventListener("reset", reset));
+  }, []);
   return (
-    <label className="flex items-center gap-2 text-xs text-muted-foreground">
-      <input
-        type="checkbox"
-        className="size-3.5 accent-primary"
-        onChange={(e) => e.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="key"]').forEach((b) => (b.checked = e.currentTarget.checked))}
-      />
-      Select all
-    </label>
+    <div ref={bar} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5">
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <input
+          ref={all}
+          type="checkbox"
+          className="size-3.5 accent-primary"
+          onChange={(e) => {
+            const on = e.currentTarget.checked;
+            e.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="key"]').forEach((b) => (b.checked = on));
+          }}
+        />
+        {picked ? `${picked} selected` : "Select all"}
+      </label>
+      {picked > 0 && (
+        <div className="ml-auto flex flex-wrap items-center gap-0.5">
+          {BULK.map(({ op, label, icon: Icon }) => (
+            <button
+              key={op}
+              type="submit"
+              name="op"
+              value={op}
+              title={label}
+              aria-label={`${label} (${picked} selected)`}
+              className="flex h-7 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <Icon className="size-3.5" aria-hidden />
+              <span className="hidden xl:inline">{label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

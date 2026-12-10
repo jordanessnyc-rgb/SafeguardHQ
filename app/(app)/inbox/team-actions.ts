@@ -9,7 +9,7 @@ import { pushNewNotifications } from "@/lib/push/notify";
 import { requireStaff } from "@/lib/auth/session";
 import { safeAction, type ActionState } from "@/lib/actions";
 import { addInternalNote, assignConversation, teamMembers } from "@/lib/team/inbox";
-import { markConversationRead, setNeedsReply, toggleStar } from "@/lib/team/conversations";
+import { markConversationRead, markConversationUnread, setNeedsReply, setStars, toggleStar } from "@/lib/team/conversations";
 import { isChannel } from "@/lib/inbox/channel";
 import { composeMessage } from "@/app/(app)/comms/actions";
 
@@ -72,12 +72,25 @@ export async function setNeedsReplyAction(key: string, value: boolean) {
   revalidatePath("/inbox");
 }
 
-/** Bulk "Mark as read" from the conversation list (checked rows). */
-export async function markReadAction(form: FormData) {
+const BULK_OPS = ["read", "unread", "star", "unstar", "needs_reply", "no_reply"] as const;
+
+/**
+ * Bulk actions on the checked rows of the conversation list: mark read / unread and star / unstar (personal),
+ * Needs reply / No reply needed (shared by the team).
+ */
+export async function bulkConversationAction(form: FormData) {
   const user = await requireStaff();
-  const keys = z.array(keySchema).max(500).parse(form.getAll("key").map(String));
+  const keys = [...new Set(z.array(keySchema).max(500).parse(form.getAll("key").map(String)))];
+  const op = z.enum(BULK_OPS).catch("read").parse(form.get("op"));
   const ch = form.get("ch");
-  await user.db((tx) => markConversationRead(tx, user.id, keys, isChannel(ch) ? ch : "email"));
+  const channel = isChannel(ch) ? ch : "email";
+  if (!keys.length) return;
+  await user.db(async (tx) => {
+    if (op === "read") await markConversationRead(tx, user.id, keys, channel);
+    else if (op === "unread") await markConversationUnread(tx, user.id, keys, channel);
+    else if (op === "star" || op === "unstar") await setStars(tx, user.id, keys, op === "star");
+    else await setNeedsReply(tx, user.id, keys, op === "needs_reply");
+  });
   revalidatePath("/inbox");
 }
 

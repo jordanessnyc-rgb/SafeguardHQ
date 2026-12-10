@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense, type ComponentProps } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { requireStaff } from "@/lib/auth/session";
@@ -23,16 +24,16 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
   const today = nyDate(new Date());
   const date = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date) ? sp.date : today;
   const days = scheduleDays(date, view);
-  // The database and Titan are asked at the same time, not one after the other: Titan (live, not stored)
-  // is the slow one. It needs the hidden-calendar list, which is read first in the same transaction.
-  // A Titan outage only hides its events.
+  // The database and Titan are asked at the same time, not one after the other. The page shows the CRM's
+  // jobs as soon as the database answers; Titan (live, not stored, the slow one) streams in after.
+  // It needs the hidden-calendar list, which is read first in the same transaction. A Titan outage only hides its events.
   const { data, titanP } = await user.db(async (tx) => {
     const [cfg] = await tx.select({ hidden: s.settings.calendarHiddenUrls }).from(s.settings);
     // Started, not awaited: it runs while loadSchedule queries the database. (It never rejects.)
     const titanP = loadExternal(titanCalendarFromEnv(), days, cfg?.hidden ?? []);
     return { data: await loadSchedule(tx, days), titanP };
   });
-  const titan = await titanP;
+  const board = { days, today: data.today, scheduled: data.scheduled, unscheduled: data.unscheduled, staff: data.staff, meId: user.id, isOwner: user.role === "OWNER" };
   const step = view === "day" ? 1 : 7;
   const href = (d: string, v = view) => `/schedule?view=${v}&date=${d}`;
   const title =
@@ -62,12 +63,15 @@ export default async function SchedulePage({ searchParams }: PageProps<"/schedul
       />
       {sp.view === undefined && <PhoneDayView date={date} />}
       {/* Keyed by the range so the board's local state resets when you change week or day. */}
-      <ScheduleBoard key={days.join()} days={days} today={data.today} scheduled={data.scheduled} unscheduled={data.unscheduled} staff={data.staff} meId={user.id}
-        external={titan.events}
-        calendars={titan.calendars}
-        calendarError={titan.error}
-        isOwner={user.role === "OWNER"}
-      />
+      <Suspense fallback={<ScheduleBoard key={days.join()} {...board} calendarLoading />}>
+        <BoardWithTitan key={days.join()} board={board} titanP={titanP} />
+      </Suspense>
     </>
   );
+}
+
+/** The board once Titan has answered (or timed out). */
+async function BoardWithTitan({ board, titanP }: { board: ComponentProps<typeof ScheduleBoard>; titanP: ReturnType<typeof loadExternal> }) {
+  const titan = await titanP;
+  return <ScheduleBoard {...board} external={titan.events} calendars={titan.calendars} calendarError={titan.error} />;
 }
