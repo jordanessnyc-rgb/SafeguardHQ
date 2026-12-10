@@ -158,6 +158,13 @@ export async function archiveJob(id: string) {
   redirect("/jobs");
 }
 
+/** Trash button on the Jobs list: same soft archive as the job page, but stays on the list. */
+export async function archiveJobFromList(id: string) {
+  const user = await requireStaff();
+  await user.db((tx) => tx.update(s.jobs).set({ archivedAt: new Date() }).where(eq(s.jobs.id, id)));
+  revalidatePath("/jobs");
+}
+
 // --- Notes ---------------------------------------------------------------------------------
 
 export async function addJobNote(jobId: string, _prev: ActionState, form: FormData): Promise<ActionState> {

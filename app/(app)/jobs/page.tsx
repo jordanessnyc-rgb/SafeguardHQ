@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Search } from "lucide-react";
+import { Search, Trash2 } from "lucide-react";
 import { and, desc, eq, gt, ilike, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -22,6 +22,8 @@ import { cn } from "@/lib/utils";
 import { TagRow } from "@/components/tag-chip";
 import { hasTag, listTags, tagParam, tagsForMany } from "@/lib/tags";
 import { Kanban, type BoardJob } from "./kanban";
+import { archiveJobFromList } from "./actions";
+import { ConfirmSubmit } from "@/components/confirm-submit";
 
 export const metadata = { title: "Jobs" };
 
@@ -278,6 +280,7 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
               <TableHead>Stage</TableHead>
               <TableHead className="hidden lg:table-cell">Next task</TableHead>
               <TableHead className="text-right">Days in stage</TableHead>
+              <TableHead className="w-10"><span className="sr-only">Remove</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -297,6 +300,18 @@ export default async function JobsPage({ searchParams }: PageProps<"/jobs">) {
                   </TableCell>
                   <TableCell className="hidden max-w-64 lg:table-cell">{c.nextTask ? <><div className="truncate text-sm">{c.nextTask.title}</div><div className="text-xs text-muted-foreground">{c.nextTask.due ?? "No due date"}</div></> : <span className="text-xs text-muted-foreground">No task set</span>}</TableCell>
                   <TableCell className="text-right">{c.daysInStage}</TableCell>
+                  <TableCell className="w-10 pr-2 text-right">
+                    <form action={archiveJobFromList.bind(null, c.id)}>
+                      <ConfirmSubmit
+                        title={`Remove ${c.jobNumber}?`}
+                        description="It disappears from Jobs, boards and the dashboard. Its records, documents and history are kept, so it can be brought back."
+                        confirmLabel="Remove job"
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" aria-label={`Remove ${c.jobNumber}`} />
+                      </ConfirmSubmit>
+                    </form>
+                  </TableCell>
                 </TableRow>
               );
             })}
