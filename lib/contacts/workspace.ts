@@ -34,7 +34,7 @@ export async function loadContactWorkspace(tx: Tx, contactId: string, opts: { no
     await tx
       .select()
       .from(s.activities)
-      .where(and(eq(s.activities.contactId, contactId), inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS", "CALL"]), sql`not (coalesce(${s.activities.raw}, '{}'::jsonb) ? 'trashed')`))
+      .where(and(eq(s.activities.contactId, contactId), inArray(s.activities.type, ["EMAIL_IN", "EMAIL_OUT", "SMS", "CALL"]), eq(s.activities.trashed, false)))
       .orderBy(desc(s.activities.occurredAt))
       .limit(150)
   ).reverse();

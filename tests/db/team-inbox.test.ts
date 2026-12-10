@@ -8,7 +8,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { mentionedIds, splitMentions } from "@/lib/team/mentions";
 import { loadContactPanel } from "@/lib/team/contact-panel";
-import { filterConversations, listConversations, loadThread, markConversationRead, needsReply, setNeedsReply, toggleStar, unreadByChannel } from "@/lib/team/conversations";
+import { filterConversations, listConversations, loadThread, markConversationRead, markConversationUnread, needsReply, setNeedsReply, setStars, toggleStar, unreadByChannel } from "@/lib/team/conversations";
 import { loadTagged, markMentionsSeen } from "@/lib/inbox/flags";
 import { conversationKey, keySql, addInternalNote, assignConversation, notesFor, postTeamMessage, teamMembers, unreadForNav, viewWhere } from "@/lib/team/inbox";
 import { createUser, hasTestDb, pgError, setupTestDb, type TestDb, type TestUser } from "../helpers/db";
@@ -217,6 +217,42 @@ describe.skipIf(!hasTestDb)("team inbox & internal chat", () => {
     expect(await field.as((tx) => tx.select().from(s.conversationReplyState))).toHaveLength(0);
     expect(needsReply({ lastDirection: "OUTBOUND", lastAt: ago(5), replyFlag: true, replyFlagAt: ago(1) })).toBe(true);
     expect(needsReply({ lastDirection: "INBOUND", lastAt: ago(5), replyFlag: false, replyFlagAt: ago(1) })).toBe(false);
+  });
+
+  it("bulk: mark read / unread, star / unstar and Needs reply on several conversations at once", async () => {
+    const mk = async (n: number) => (await t.db.insert(s.contacts).values({ firstName: "Bulk", lastName: `P${n}`, phones: [`+1929555030${n}`] }).returning())[0];
+    const [a, b, c] = [await mk(1), await mk(2), await mk(3)];
+    const keys = [a, b, c].map((x) => `c:${x.id}`);
+    const ago = (min: number) => new Date(Date.now() - min * 60_000);
+    await t.db.insert(s.activities).values([
+      ...[a, b].map((x, i) => ({ type: "SMS" as const, direction: "INBOUND" as const, contactId: x.id, fromAddress: x.phones![0], body: `Hi ${i}`, occurredAt: ago(30) })),
+      { type: "SMS" as const, direction: "OUTBOUND" as const, contactId: c.id, toAddress: c.phones![0], body: "We texted first", occurredAt: ago(30) },
+    ]);
+    const rows = async () => new Map((await va.as((tx) => listConversations(tx, { me: va.id, channel: "phone" }))).filter((r) => keys.includes(r.key)).map((r) => [r.key, r]));
+
+    await va.as((tx) => markConversationRead(tx, va.id, keys, "phone"));
+    expect([...(await rows()).values()].map((r) => r.unread)).toEqual([0, 0, 0]);
+    // Unread again: only the ones with an incoming message (c has nothing to be unread).
+    await va.as((tx) => markConversationUnread(tx, va.id, keys, "phone"));
+    let r = await rows();
+    expect([keys[0], keys[1], keys[2]].map((k) => r.get(k)!.unread)).toEqual([1, 1, 0]);
+    // Personal: someone else's read state is untouched.
+    expect((await va2.as((tx) => listConversations(tx, { me: va2.id, channel: "phone" }))).find((x) => x.key === keys[0])!.unread).toBe(1);
+
+    await va.as((tx) => setStars(tx, va.id, keys, true));
+    await va.as((tx) => setStars(tx, va.id, keys, true)); // twice is fine
+    r = await rows();
+    expect(keys.every((k) => r.get(k)!.starred)).toBe(true);
+    await va.as((tx) => setStars(tx, va.id, [keys[0]], false));
+    r = await rows();
+    expect(keys.map((k) => r.get(k)!.starred)).toEqual([false, true, true]);
+
+    await va.as((tx) => setNeedsReply(tx, va.id, keys, false));
+    r = await rows();
+    expect(keys.map((k) => needsReply(r.get(k)!))).toEqual([false, false, false]);
+    await va.as((tx) => setNeedsReply(tx, va.id, keys, true));
+    r = await rows();
+    expect(keys.map((k) => needsReply(r.get(k)!))).toEqual([true, true, true]);
   });
 
   it("thread: messages and internal comments in order", async () => {

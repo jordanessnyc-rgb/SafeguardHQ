@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarPlus, GripVertical, Plus } from "lucide-react";
+import { AlertTriangle, CalendarPlus, GripVertical, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -86,6 +86,7 @@ export function ScheduleBoard({
   external = [],
   calendars = [],
   calendarError = null,
+  calendarLoading = false,
   isOwner = false,
 }: {
   days: string[];
@@ -97,6 +98,8 @@ export function ScheduleBoard({
   external?: ScheduleExternal[];
   calendars?: ScheduleCalendar[];
   calendarError?: string | null;
+  /** Titan's events are still on their way (the page shows the CRM's jobs first). */
+  calendarLoading?: boolean;
   isOwner?: boolean;
 }) {
   const router = useRouter();
@@ -231,7 +234,7 @@ export function ScheduleBoard({
             </button>
           ))}
         </div>
-        {(calendars.length > 0 || calendarError) && (
+        {(calendars.length > 0 || calendarError || calendarLoading) && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5 text-xs">
             <span className="mr-0.5 text-muted-foreground">Titan</span>
             {calendars.map((c) => {
@@ -250,6 +253,11 @@ export function ScheduleBoard({
                 </button>
               );
             })}
+            {calendarLoading && (
+              <span className="flex items-center gap-1 text-muted-foreground" role="status">
+                <Loader2 className="size-3.5 animate-spin" aria-hidden /> Loading Titan events…
+              </span>
+            )}
             {calendarError && (
               <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400">
                 <AlertTriangle className="size-3.5" aria-hidden /> Titan events aren&apos;t showing: {calendarError}

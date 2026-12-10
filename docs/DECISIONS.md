@@ -1088,3 +1088,19 @@ only counts while it is newer than the conversation's last message: a new messag
 brings a dismissed conversation back, and ESS replying clears a hand-set "Needs reply", so nothing
 needs cleaning up later.
 
+
+## 2026-12-10 — Faster Messages and Calendar; bulk actions on conversations
+
+- **Why it was slow:** the conversation list and the unread counts (the Messages badge in the menu, which
+  runs on every page) checked "deleted?" by reading each email's `raw` JSON (full headers, several KB) for
+  every message of the last 180 days. Measured on a copy with 40k messages: unread counts 621 → 69 ms,
+  email conversation list 573 → 245 ms.
+- **Fix:** `activities.trashed`, a stored generated column (`coalesce(raw,'{}') ? 'trashed'`) that Postgres
+  keeps in step with `raw` on its own, plus a partial index on recent live messages. Nothing that sets
+  "trashed" changes. Adding the column rewrites `activities` once during the migration (seconds).
+- **Calendar:** the page now shows the CRM's jobs as soon as the database answers; Titan events (live
+  CalDAV, up to the 8 s timeout) stream in after, with "Loading Titan events…" meanwhile.
+- **Bulk actions:** ticking rows in the conversation list shows Mark as read / Mark as unread / Star /
+  Unstar / Needs reply / No reply needed. Read, unread and stars are personal; Needs reply is the team's.
+  "Mark as unread" moves the viewer's read marker to just before the newest incoming message, so a
+  conversation with nothing incoming can't become unread.
