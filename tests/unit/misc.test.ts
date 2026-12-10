@@ -183,6 +183,9 @@ describe("Titan config", () => {
     expect(cfgs.map((c) => c.user)).toEqual(["crm@ess-nyc.com", "andrea@ess-nyc.com", "ruvie@ess-nyc.com"]);
     expect(cfgs[1]).toMatchObject({ password: "a", imapHost: "imap.example", readSent: true });
     expect(titanConfigFromEnv({ ...base, TITAN_READ_SENT: "false" } as unknown as NodeJS.ProcessEnv)?.readSent).toBe(false);
+    expect(cfgs.map((c) => c.historyDays)).toEqual([0, 0, 0]);
+    const h = titanConfigsFromEnv({ ...base, TITAN_HISTORY_DAYS: "abc", TITAN_USER_2: "a@ess-nyc.com", TITAN_PASSWORD_2: "a", TITAN_HISTORY_DAYS_2: "90", TITAN_USER_3: "b@ess-nyc.com", TITAN_PASSWORD_3: "b", TITAN_HISTORY_DAYS_3: "5000" } as unknown as NodeJS.ProcessEnv);
+    expect(h.map((c) => c.historyDays)).toEqual([0, 90, 730]);
   });
 });
 

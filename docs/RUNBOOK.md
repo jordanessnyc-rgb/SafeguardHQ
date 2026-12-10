@@ -62,6 +62,12 @@ The DB suites apply `db/test/supabase-stub.sql` (a minimal `auth.users` + `auth.
      Phone, email & AI then lists the mailbox (inbox and Sent) with its last sync time. Only new mail
      from then on is imported. Their CRM login must use the same address for **My inbox** to show it.
      To stop, delete the two variables. (`TITAN_READ_SENT=false` stops importing Sent folders.)
+   - **Past emails (one-time):** add `TITAN_HISTORY_DAYS_2=90` (same number as the mailbox; plain
+     `TITAN_HISTORY_DAYS` for the main one) and redeploy. The worker imports that many days of inbox
+     and Sent in batches of 50 between new mail; Settings → Phone, email & AI shows "past emails:
+     importing…" then "imported <date>". Old mail is filed and linked but starts nothing (no leads, lab
+     results or AI review queue). Already-imported messages are skipped. Changing the number starts a
+     new pass (only missing messages are added); leaving the variable in place does nothing more.
    - **Archive / Delete from the Messages page** are carried out in the mailbox by the worker (within a minute of its next mail check). If a message says it couldn't be moved, the reason is on the activity (`raw.mailbox.error`); the usual one is that it was already moved in Titan.
    - **Calls** can't be started through Quo's API. The *Call* button opens the number in the Quo app (or the phone's dialer); the call is logged by the webhook afterwards.
 3. **Anthropic:** set `ANTHROPIC_API_KEY` on the worker, and set a monthly AI cost cap in Settings.

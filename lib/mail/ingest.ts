@@ -58,6 +58,11 @@ export async function ingestEmail(
     now?: Date;
     /** Imported from the mailbox's Sent folder: never treated as a website form submission. */
     sent?: boolean;
+    /**
+     * One-time import of older mail: filed and linked like any email, but nothing is set in motion
+     * (no Angi/website leads, lab results, or AI triage queue) — that mail was handled at the time.
+     */
+    historical?: boolean;
   },
 ): Promise<IngestResult> {
   const m = await simpleParser(raw);
@@ -183,7 +188,7 @@ export async function ingestEmail(
       // The subject of AIRnyc mail is sealed below, so it stays out of the plain headers too.
       raw: { headers: sensitive ? { ...emailHeaders(m), subject: undefined } : emailHeaders(m), email: emailMeta(m) },
       // Outbound copies and lab reports don't need AI triage; everything else inbound does (§9.1).
-      triageStatus: outbound ? "SKIPPED" : emsl ? "AUTO" : "PENDING",
+      triageStatus: outbound || opts.historical ? "SKIPPED" : emsl ? "AUTO" : "PENDING",
       triageCategory: emsl ? "LAB_RESULT" : null,
       // AIRnyc mail keeps only the sealed text; its HTML is never stored (CLAUDE.md rule 5).
       ...(sensitive ? sealContent({ subject, body: text }) : { subject, body: text, bodyHtml: emailHtml(m) }),
@@ -227,6 +232,7 @@ export async function ingestEmail(
     airnycCaseId,
     sensitive,
   };
+  if (opts.historical) return result;
   if (emsl) result.emsl = await applyEmslResults(conn, { text: haystack, attachments: stored, activityId: activity.id });
   // Angi job requests become a tagged Lead job + task (lib/mail/angi.ts).
   if (!outbound && !sensitive && isAngiLead(from, subject)) {

@@ -26,6 +26,8 @@ export type TitanConfig = {
   appendToSent: boolean;
   /** Also import this mailbox's Sent folder, so mail written in Titan/Outlook shows in the CRM. */
   readSent: boolean;
+  /** One-time import of the last N days of mail already in the mailbox (0 = off). */
+  historyDays: number;
   /** Local testing against a self-signed mail server (e.g. GreenMail). Never honoured in production. */
   allowSelfSigned: boolean;
 };
@@ -43,8 +45,15 @@ export function titanConfigFromEnv(env = process.env): TitanConfig | null {
     sentFolder: env.TITAN_SENT_FOLDER ?? "Sent",
     appendToSent: (env.MAIL_APPEND_TO_SENT ?? "true") !== "false",
     readSent: (env.TITAN_READ_SENT ?? "true") !== "false",
+    historyDays: days(env.TITAN_HISTORY_DAYS),
     allowSelfSigned: env.MAIL_ALLOW_SELF_SIGNED_FOR_LOCAL_TESTING === "true" && env.NODE_ENV !== "production",
   };
+}
+
+/** TITAN_HISTORY_DAYS(_N): a whole number of days, capped at two years; anything else = off. */
+function days(v: string | undefined): number {
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n > 0 ? Math.min(n, 730) : 0;
 }
 
 /** Highest N checked for TITAN_USER_N / TITAN_PASSWORD_N. */
@@ -65,7 +74,7 @@ export function titanConfigsFromEnv(env = process.env): TitanConfig[] {
     const password = env[`TITAN_PASSWORD_${n}`];
     if (!user || !password) continue;
     if (out.some((c) => c.user.toLowerCase() === user.toLowerCase())) continue;
-    out.push({ ...primary, user, password });
+    out.push({ ...primary, user, password, historyDays: days(env[`TITAN_HISTORY_DAYS_${n}`]) });
   }
   return out;
 }

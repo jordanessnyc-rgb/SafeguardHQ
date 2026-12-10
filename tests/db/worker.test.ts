@@ -5,11 +5,11 @@ import { eq } from "drizzle-orm";
 import MailComposer from "nodemailer/lib/mail-composer";
 import type { ImapFlow } from "imapflow";
 import * as s from "@/db/schema";
-import { backfillEmailHtml, loadState, processNew, processSent } from "@/worker/mail";
+import { backfillEmailHtml, historyFolder, importHistory, loadState, processNew, processSent } from "@/worker/mail";
 import { mailHealthCheck } from "@/worker/health";
 import { hasTestDb, setupTestDb, type TestDb } from "../helpers/db";
 
-const cfg = { user: "crm@ess-nyc.com", password: "x", imapHost: "h", imapPort: 993, smtpHost: "h", smtpPort: 465, smtpSecure: true, sentFolder: "Sent", appendToSent: false, readSent: true, allowSelfSigned: false };
+const cfg = { user: "crm@ess-nyc.com", password: "x", imapHost: "h", imapPort: 993, smtpHost: "h", smtpPort: 465, smtpSecure: true, sentFolder: "Sent", appendToSent: false, readSent: true, historyDays: 0, allowSelfSigned: false };
 const mail = (n: number) =>
   new MailComposer({ from: `p${n}@example.com`, to: cfg.user, subject: `hello ${n}`, text: "hi", messageId: `<w${n}@test>` }).compile().build();
 
@@ -180,5 +180,62 @@ describe.skipIf(!hasTestDb)("a team member's own mailbox: Sent folder", () => {
       ["<s12@test>", "EMAIL_OUT", "OUTBOUND", andrea.user],
     ]);
     expect(await t.db.select().from(s.jobs)).toHaveLength(0);
+  });
+});
+
+describe.skipIf(!hasTestDb)("importing past emails once", () => {
+  let t: TestDb;
+  const ruvie = { ...cfg, user: "rsamson@ess-nyc.com", historyDays: 30 };
+  const deps = (c = ruvie) => ({ db: t.db, cfg: c, storage: { upload: async () => undefined }, drive: null, primary: false });
+  const now = new Date("2026-12-10T12:00:00Z");
+  const old = (uid: number, o: { from?: string; subject?: string; text?: string } = {}) =>
+    new MailComposer({ from: o.from ?? `c${uid}@example.com`, to: ruvie.user, subject: o.subject ?? `old ${uid}`, text: o.text ?? "hello", messageId: `<h${uid}@test>`, date: new Date("2026-12-01T10:00:00Z") }).compile().build();
+  /** INBOX with uids 1..n (all within the window except uid 1), live cursor at `live`. */
+  const imap = (msgs: { uid: number; source: Buffer; inWindow?: boolean }[]) =>
+    ({
+      mailbox: { path: "INBOX", uidValidity: BigInt(5), uidNext: 99 },
+      mailboxOpen: vi.fn(async () => undefined),
+      getMailboxLock: vi.fn(async () => ({ release: () => undefined })),
+      search: vi.fn(async () => msgs.filter((m) => m.inWindow !== false).map((m) => m.uid)),
+      fetchAll: vi.fn(async (uids: number[]) => msgs.filter((m) => uids.includes(m.uid)).map((m) => ({ uid: m.uid, source: m.source }))),
+    }) as unknown as ImapFlow;
+  beforeAll(async () => {
+    process.env.AIRNYC_ENCRYPTION_KEY ??= randomBytes(32).toString("base64");
+    t = await setupTestDb();
+    // Live loop already running from "now" = UID 60.
+    await t.db.insert(s.mailSyncState).values({ mailbox: ruvie.user, folder: "INBOX", uidValidity: "5", lastUid: 60 });
+  });
+  afterAll(async () => t?.close());
+
+  it("imports the window in batches, never past the live cursor, then stops; old mail sets nothing in motion", async () => {
+    const msgs = [
+      { uid: 1, source: await old(1), inWindow: false },
+      ...(await Promise.all(Array.from({ length: 55 }, async (_, i) => ({ uid: i + 2, source: await old(i + 2) })))),
+      { uid: 57, source: await old(57, { from: "sales@ess-nyc.com", subject: "New Contact Form Submission - Mold", text: "Name: Pat Old\nEmail: pat.old@example.com\nPhone: 7185550199" }) },
+      { uid: 61, source: await old(61) }, // newer than the live cursor: the live loop's
+    ];
+    const c = imap(msgs);
+    expect(await importHistory(c, deps(), "INBOX", now)).toBe(50);
+    expect(await importHistory(c, deps(), "INBOX", now)).toBe(6);
+    expect(await importHistory(c, deps(), "INBOX", now)).toBe(0); // marks finished
+    expect((await loadState(t.db, ruvie.user, historyFolder("INBOX")))?.lastOkAt).toBeTruthy();
+    expect(await importHistory(c, deps(), "INBOX", now)).toBe(0);
+    expect(vi.mocked(c.search)).toHaveBeenCalledTimes(3); // finished → no more IMAP work
+    const acts = await t.db.select().from(s.activities);
+    expect(acts).toHaveLength(56);
+    expect(acts.map((a) => a.externalId)).not.toContain("<h1@test>");
+    expect(acts.map((a) => a.externalId)).not.toContain("<h61@test>");
+    expect(new Set(acts.map((a) => a.triageStatus))).toEqual(new Set(["SKIPPED"]));
+    expect(await t.db.select().from(s.jobs)).toHaveLength(0); // the old form email made no lead
+    expect((await loadState(t.db, ruvie.user))?.lastUid).toBe(60); // live cursor untouched
+  });
+
+  it("does nothing when turned off, and starts again if the number of days changes", async () => {
+    const c = imap([{ uid: 3, source: await old(3) }]);
+    expect(await importHistory(c, deps({ ...ruvie, historyDays: 0 }), "INBOX", now)).toBe(0);
+    expect(vi.mocked(c.search)).not.toHaveBeenCalled();
+    await importHistory(c, deps({ ...ruvie, historyDays: 60 }), "INBOX", now);
+    expect(vi.mocked(c.search)).toHaveBeenCalled(); // re-checked; uid 3 is a duplicate, nothing new
+    expect(await t.db.select().from(s.activities)).toHaveLength(56);
   });
 });

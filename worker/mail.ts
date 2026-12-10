@@ -111,6 +111,66 @@ async function processFolder(client: ImapFlow, deps: Deps, folder: string): Prom
   return n;
 }
 
+const HISTORY_BATCH = 50;
+export const historyFolder = (folder: string) => `history:${folder}`;
+
+/**
+ * One-time import of the last `cfg.historyDays` days already in `folder` (INBOX or Sent), one batch
+ * per call so new mail keeps flowing in between. Progress lives in its own mail_sync_state row
+ * ("history:<folder>": uid_validity = "<folder uidvalidity>|<days>", last_uid = done up to,
+ * last_ok_at = finished). Only UIDs at or below the live cursor are taken (newer ones are the live
+ * loop's), Message-ID dedupe skips anything already here, and nothing is set in motion for old mail
+ * (ingest `historical`). Changing the number of days starts it again. Returns how many it imported.
+ */
+export async function importHistory(client: ImapFlow, deps: Deps, folder: string, now = new Date()): Promise<number> {
+  const { db, cfg } = deps;
+  if (!cfg.historyDays) return 0;
+  const live = await loadState(db, cfg.user, folder);
+  if (!live?.uidValidity) return 0; // live cursor not set yet
+  const key = historyFolder(folder);
+  const marker = `${live.uidValidity}|${cfg.historyDays}`;
+  let st = await loadState(db, cfg.user, key);
+  if (st && st.uidValidity === marker && st.lastOkAt) return 0; // finished
+  if (!st || st.uidValidity !== marker) {
+    await saveState(db, cfg.user, { uidValidity: marker, lastUid: 0, lastOkAt: null, lastError: null }, key);
+    st = await loadState(db, cfg.user, key);
+  }
+  const done = st!.lastUid;
+  const since = new Date(now.getTime() - cfg.historyDays * 86_400_000);
+  if (client.mailbox && client.mailbox.path && client.mailbox.path !== folder) await client.mailboxOpen(folder);
+  let batch: Awaited<ReturnType<ImapFlow["fetchAll"]>> = [];
+  const lock = await client.getMailboxLock(folder);
+  try {
+    const found = (await client.search({ since }, { uid: true })) || [];
+    const uids = found.filter((u) => u > done && u <= live.lastUid).sort((a, b) => a - b).slice(0, HISTORY_BATCH);
+    if (uids.length) batch = await client.fetchAll(uids, { uid: true, source: true }, { uid: true });
+  } finally {
+    lock.release();
+  }
+  if (!batch.length) {
+    await saveState(db, cfg.user, { lastOkAt: new Date() }, key);
+    deps.log?.(`[mail] ${cfg.user} ${folder}: past ${cfg.historyDays} days imported`);
+    return 0;
+  }
+  let n = 0;
+  let upTo = done;
+  for (const msg of batch.sort((a, b) => a.uid - b.uid)) {
+    try {
+      const r = await db.transaction((tx) =>
+        ingestEmail(tx, msg.source as Buffer, { mailbox: cfg.user, storage: deps.storage, drive: deps.drive, sent: folder !== FOLDER, historical: true }),
+      );
+      if (!r.duplicate) n++;
+    } catch (e) {
+      // An old message that won't import is skipped (noted on the row), not retried forever.
+      deps.log?.(`[mail] ${cfg.user} ${folder}: past email UID ${msg.uid} skipped:`, (e as Error).message);
+      await saveState(db, cfg.user, { lastError: `UID ${msg.uid}: ${(e as Error).message}`.slice(0, 500) }, key);
+    }
+    upTo = Math.max(upTo, msg.uid);
+  }
+  await saveState(db, cfg.user, { lastUid: upTo }, key);
+  return n;
+}
+
 const BACKFILL_DAYS = 120;
 const BACKFILL_BATCH = 100;
 
@@ -212,6 +272,14 @@ export async function runMailListener(deps: Deps, signal?: AbortSignal): Promise
         deps.cfg.readSent
           ? processSent(client, deps).catch((e) => log(`[mail] ${deps.cfg.user} ${deps.cfg.sentFolder}:`, (e as Error).message))
           : undefined;
+      // Past emails (TITAN_HISTORY_DAYS…): one batch per folder per tick, INBOX left selected after.
+      const history = async () => {
+        if (!deps.cfg.historyDays) return;
+        for (const f of [FOLDER, ...(deps.cfg.readSent ? [deps.cfg.sentFolder] : [])]) {
+          await importHistory(client, deps, f).catch((e) => log(`[mail] ${deps.cfg.user} ${f} history:`, (e as Error).message));
+        }
+        if (client.mailbox && client.mailbox.path !== FOLDER) await client.mailboxOpen(FOLDER);
+      };
       let chain: Promise<unknown> = processNew(client, deps)
         .then(sent)
         .then(async () => {
@@ -226,6 +294,7 @@ export async function runMailListener(deps: Deps, signal?: AbortSignal): Promise
         chain = chain
           .then(() => processNew(client, deps))
           .then(sent)
+          .then(history)
           // Archive/delete/restore asked for in the CRM, carried out here where IMAP works.
           .then(() => runMailboxOps(client, deps.db, log, primary ? { exclude: deps.otherMailboxes ?? [] } : { only: deps.cfg.user }))
           .catch((e) => log("[mail] process error", (e as Error).message));

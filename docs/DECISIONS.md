@@ -1068,3 +1068,14 @@ filed under whoever sent it, as if it were one-to-one, so a group was scattered 
 - The screen shows who sent each text, a Group badge in the list, and the people in the side panel
   (linked to their contact when they are in the CRM).
 
+## 2026-12-10 — One-time import of past emails per mailbox
+
+Ruvie's own mailbox started syncing "from now" and she asked for her past messages. `TITAN_HISTORY_DAYS`
+/ `TITAN_HISTORY_DAYS_N` (capped at 730) turns on a one-time import of that many days of INBOX and
+Sent, 50 messages per worker tick so new mail isn't held up. Progress is a separate
+`mail_sync_state` row per folder (`history:<folder>`), so no migration was needed. Only UIDs at or
+below the live cursor are imported (the live loop owns newer ones) and the existing Message-ID dedupe
+skips anything already in the CRM. Old mail goes in with `historical: true`: triage SKIPPED and no Angi
+or website-form lead, EMSL result or other automation, because that mail was already acted on when it
+arrived. Contact/job/property linking is the same as for new mail.
+
