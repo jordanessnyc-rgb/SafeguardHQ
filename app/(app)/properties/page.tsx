@@ -7,7 +7,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FilterForm } from "@/components/filter-form";
 import { Pager } from "@/components/pager";
 import { EmptyState, PageHeader } from "@/components/page-header";
@@ -108,50 +107,48 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
       {rows.length === 0 ? (
         <EmptyState>{filtered ? "No properties match." : "No properties yet. Create one from an address."}</EmptyState>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Property</TableHead>
-              <TableHead className="hidden md:table-cell">Owner (city records)</TableHead>
-              <TableHead className="hidden sm:table-cell">Jobs</TableHead>
-              <TableHead className="text-right">Violations</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((p) => (
-              <TableRow key={p.id}>
-                <TableCell>
-                  <Link href={`/properties/${p.id}`} className="font-medium hover:underline">
+        <>
+        <div className={cn("hidden gap-x-4 px-4 pb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase md:grid", "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_6rem]")}>
+          <div>Property</div>
+          <div>Owner (city records)</div>
+          <div>Jobs</div>
+          <div className="text-right">Violations</div>
+        </div>
+        <ul className="space-y-2">
+          {rows.map((p) => (
+            <li key={p.id}>
+              <Link
+                href={`/properties/${p.id}`}
+                className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-2 rounded-xl border bg-card px-4 py-3 transition-colors hover:border-primary/40 hover:bg-accent/40 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,0.9fr)_6rem]"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-base font-semibold">
                     {p.addressLine}
                     {p.unit ? `, #${p.unit}` : ""}
-                  </Link>
+                  </div>
                   <div className="text-xs text-muted-foreground">
                     {[p.borough, p.bbl].filter(Boolean).map((x, i) => (i ? <span key={i}> · <span className="font-mono">{x}</span></span> : <span key={i}>{x}</span>))}
                     {p.isNycha && <Badge variant="destructive" className="ml-2">NYCHA</Badge>}
                     {!p.bbl && <Badge variant="outline" className="ml-2">Check address</Badge>}
                   </div>
-                  <div className="mt-0.5 text-xs text-muted-foreground sm:hidden">{jobsLabel(p.jobs)}</div>
-                </TableCell>
-                <TableCell className="hidden max-w-60 truncate font-medium md:table-cell">{p.ownerName ?? <span className="font-normal text-muted-foreground">—</span>}</TableCell>
-                <TableCell className="hidden sm:table-cell">
-                  {p.jobs > 0 ? (
-                    <>
-                      <div className="font-medium">{jobsLabel(p.jobs)}</div>
-                      {p.lastJob && <div className="text-xs text-muted-foreground">Last {fmtDate(new Date(p.lastJob))}</div>}
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">No jobs yet</span>
-                  )}
-                </TableCell>
-                <TableCell className="text-right">
-                  <span className={cn("inline-flex min-w-8 justify-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums", violationTone(p.openViolations))} title="Open violations">
-                    {p.openViolations}
-                  </span>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+                </div>
+                <div className="order-last min-w-0 md:order-none">
+                  <div className="text-xs text-muted-foreground">Owner</div>
+                  <div className="truncate text-sm font-medium">{p.ownerName ?? "—"}</div>
+                </div>
+                <div className="order-last min-w-0 md:order-none">
+                  <div className="text-xs text-muted-foreground">{jobsLabel(p.jobs)}</div>
+                  <div className="text-sm font-medium">{p.lastJob ? fmtDate(new Date(p.lastJob)) : "—"}</div>
+                </div>
+                <div className="col-start-2 row-start-1 flex flex-col items-end gap-0.5 md:col-start-auto md:row-auto">
+                  <span className={cn("inline-flex min-w-8 justify-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums", violationTone(p.openViolations))}>{p.openViolations}</span>
+                  <span className="text-xs text-muted-foreground">{p.openViolations === 1 ? "violation" : "violations"}</span>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        </>
       )}
       <Pager total={total} {...win} href={href} noun={total === 1 ? "property" : "properties"} className="justify-end [&>span:first-child]:hidden" />
     </>
