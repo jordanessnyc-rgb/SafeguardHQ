@@ -192,7 +192,7 @@ export default async function ContactsPage({ searchParams }: PageProps<"/contact
       ) : (
         <div className="panel overflow-hidden p-0">
         <Table>
-          <TableHeader className="bg-muted/50">
+          <TableHeader>
             <TableRow>
               <TableHead className="pl-4">Name</TableHead>
               <TableHead className="hidden lg:table-cell">Type</TableHead>

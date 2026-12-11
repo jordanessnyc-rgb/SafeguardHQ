@@ -59,6 +59,8 @@
   --card-foreground: oklch(0.21 0.012 150);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.21 0.012 150);
+  --brand-forest: #146432;
+  --brand-sage: #50823c;
   --primary: #146432; /* ESS forest green */
   --primary-foreground: oklch(0.985 0 0);
   --secondary: oklch(0.955 0.006 150);
@@ -94,6 +96,8 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
+  --brand-forest: #3f8a4f;
+  --brand-sage: #6fa85a;
   --primary: #6fa85a;
   --primary-foreground: oklch(0.145 0 0);
   --secondary: oklch(0.269 0 0);
@@ -150,6 +154,19 @@
 
 @layer components {
   /* A raised white panel: the look every list, board and pane shares. */
+  /* ESS brand banner behind page titles: forest → sage wash with two soft leaf-like curves. */
+  .brand-banner {
+    @apply relative overflow-hidden rounded-2xl px-5 py-5 ring-1 ring-primary/10;
+    background:
+      radial-gradient(120% 140% at 100% 0%, color-mix(in oklab, var(--brand-sage) 30%, transparent) 0%, transparent 60%),
+      radial-gradient(90% 120% at 85% 120%, color-mix(in oklab, var(--brand-forest) 18%, transparent) 0%, transparent 65%),
+      linear-gradient(135deg, color-mix(in oklab, var(--brand-forest) 14%, var(--card)) 0%, var(--card) 75%);
+  }
+  .brand-banner::before {
+    content: "";
+    @apply pointer-events-none absolute inset-y-0 left-0 w-1 rounded-l-2xl;
+    background: linear-gradient(180deg, var(--brand-forest), var(--brand-sage));
+  }
   .panel {
     @apply rounded-2xl bg-card text-card-foreground shadow-card ring-1 ring-black/[0.05] dark:ring-white/10;
   }
