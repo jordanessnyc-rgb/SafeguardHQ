@@ -30,7 +30,8 @@ export async function updateBoardItem(id: string, field: "title" | "notes" | "as
   else if (field === "assignee") set = { assignee: value ? z.uuid().parse(value) : null };
   else if (field === "status") {
     const st = status.parse(value);
-    set = { status: st, completedAt: st === "DONE" ? new Date() : null };
+    // "Not needed" removes the to-do (archived, same as the trash button) so it doesn't linger in Done.
+    set = { status: st, completedAt: st === "DONE" ? new Date() : null, ...(st === "CANCELED" ? { archivedAt: new Date() } : {}) };
   } else set = { dueAt: value ? fromNyInput(z.string().regex(/^\d{4}-\d{2}-\d{2}$/).parse(value)) : null };
   const rows = await user.db((tx) => tx.update(s.tasks).set(set).where(eq(s.tasks.id, taskId)).returning({ id: s.tasks.id }));
   if (!rows.length) return { error: "That item no longer exists." };
