@@ -110,7 +110,7 @@ export default async function PropertiesPage({ searchParams }: PageProps<"/prope
       ) : (
         <div className="panel overflow-hidden p-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead className="pl-4">Address</TableHead>
                 <TableHead className="hidden sm:table-cell">BBL</TableHead>

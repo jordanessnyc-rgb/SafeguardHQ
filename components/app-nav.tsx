@@ -37,7 +37,7 @@ function NavLinks({ isOwner, ai, counts, onNavigate }: { isOwner: boolean; ai: b
       {groupsFor(isOwner, ai).map((g) => {
         const links = (
         <div key={g.label} className="flex flex-col gap-0.5">
-          {!g.secondary && <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-muted-foreground/80 uppercase">{g.label}</div>}
+          {!g.secondary && <div className="px-2.5 pt-1 pb-1.5 text-[10.5px] font-semibold tracking-[0.12em] text-[var(--brand-sage)] uppercase">{g.label}</div>}
           {g.items.map(({ href, label, icon: Icon, count, urgent }) => {
             // One highlight at a time: People and Companies have their own links under Tools.
             const active = isActive(path, href) || (href === "/inbox" && isActive(path, "/outbox"));
@@ -51,7 +51,7 @@ function NavLinks({ isOwner, ai, counts, onNavigate }: { isOwner: boolean; ai: b
                 aria-label={n ? `${label}, ${n} waiting` : undefined}
                 className={cn(
                   "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13.5px] font-medium text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
-                  active && "bg-card text-sidebar-primary shadow-card ring-1 ring-black/[0.05] hover:bg-card dark:ring-white/10",
+                  active && "relative bg-card text-sidebar-primary shadow-card ring-1 ring-black/[0.05] before:absolute before:inset-y-2 before:left-0 before:w-[3px] before:rounded-full before:bg-primary hover:bg-card dark:ring-white/10",
                 )}
               >
                 <Icon className={cn("size-4 shrink-0", active ? "text-sidebar-primary" : "text-sidebar-foreground/55")} aria-hidden />
