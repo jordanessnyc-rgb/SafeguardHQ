@@ -936,7 +936,9 @@ export const outboundMessages = pgTable(
     status: outboundStatusEnum("status").notNull().default("DRAFT"),
     source: outboundSourceEnum("source").notNull().default("MANUAL"),
     templateKey: text("template_key"),
-    toAddress: text("to_address").notNull(), // E.164 or email
+    toAddress: text("to_address").notNull(), // E.164 or email; for a group text, every participant, comma-separated
+    // A reply to a group text: the group (activities.group_key) it belongs to. Null for an ordinary message.
+    groupKey: text("group_key"),
     fromLineId: uuid("from_line_id").references(() => phoneLines.id, { onDelete: "set null" }),
     fromEmail: text("from_email"),
     subject: text("subject"),

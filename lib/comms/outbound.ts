@@ -20,6 +20,9 @@ export type MailSender = {
 /** `files` fetches attachments from storage; without it, a message with attachments fails rather than going out bare. */
 export type SendDeps = { quo: QuoClient | null; mail: MailSender | null; files?: { download(bucket: string, path: string): Promise<Buffer> } };
 
+/** The numbers a group text goes to, from outbound_messages.to_address ("+1…, +1…"). */
+export const groupNumbers = (toAddress: string) => toAddress.split(",").map((n) => n.trim()).filter(Boolean);
+
 export async function createDraft(conn: Conn, values: typeof s.outboundMessages.$inferInsert): Promise<Outbound> {
   const [row] = await conn.insert(s.outboundMessages).values({ ...values, status: "DRAFT" }).returning();
   return row;
@@ -53,7 +56,8 @@ export async function sendApproved(conn: Conn, id: string, deps: SendDeps): Prom
       if (!deps.quo) throw new Error("Quo isn't configured (QUO_API_KEY).");
       const [line] = claimed.fromLineId ? await conn.select().from(s.phoneLines).where(eq(s.phoneLines.id, claimed.fromLineId)) : [];
       if (!line) throw new Error("Pick which Quo line to send from.");
-      const res = await deps.quo.sendSms({ from: line.quoPhoneNumberId, to: claimed.toAddress, content: toGsmFriendly(claimed.body) });
+      // A group reply goes to everyone in the group in one message.
+      const res = await deps.quo.sendSms({ from: line.quoPhoneNumberId, to: claimed.groupKey ? groupNumbers(claimed.toAddress) : claimed.toAddress, content: toGsmFriendly(claimed.body) });
       externalId = res.id;
       fromAddress = line.number;
       channelLine = line.lineKey;
@@ -98,6 +102,8 @@ export async function sendApproved(conn: Conn, id: string, deps: SendDeps): Prom
         // Messages about an AIRnyc case are stored sealed (CLAUDE.md rule 5).
         ...(claimed.airnycCaseId ? sealContent({ subject: claimed.subject, body: claimed.body }) : {}),
         externalId,
+        // Keeps a group reply in the group's own conversation (see conversationKey).
+        ...(claimed.groupKey ? { groupKey: claimed.groupKey, groupParticipants: groupNumbers(claimed.toAddress).sort() } : {}),
         threadKey: claimed.inReplyTo ?? externalId,
         callStatus: "sent",
         triageStatus: "SKIPPED",

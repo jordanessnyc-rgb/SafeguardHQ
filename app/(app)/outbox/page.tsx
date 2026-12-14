@@ -73,7 +73,7 @@ export default async function OutboxPage({ searchParams }: PageProps<"/outbox">)
                   <Badge variant={m.status === "FAILED" ? "destructive" : "secondary"}>{titleCase(m.status)}</Badge>
                   <Badge variant="outline">{m.channel === "SMS" ? "Text" : "Email"}</Badge>
                   <span>{titleCase(m.source)}</span>
-                  <span>· to {m.channel === "SMS" ? formatPhone(m.toAddress) : m.toAddress}</span>
+                  <span>· to {m.groupKey ? `a group of ${m.toAddress.split(",").length} (${m.toAddress.split(",").map((n) => formatPhone(n.trim())).join(", ")})` : m.channel === "SMS" ? formatPhone(m.toAddress) : m.toAddress}</span>
                   {contact?.id && <Link className="hover:underline" href={`/contacts/${contact.id}`}>({personName(contact)})</Link>}
                   {jobNumber && <Link className="font-mono hover:underline" href={`/jobs/${jobId}`}>{jobNumber}</Link>}
                   {line && <span>· from {line}</span>}
@@ -121,7 +121,7 @@ export default async function OutboxPage({ searchParams }: PageProps<"/outbox">)
           {recent.map(({ m, contact }) => (
             <li key={m.id} className="flex flex-wrap justify-between gap-2 p-2">
               <span className="min-w-0 truncate">
-                <Badge variant="outline">{m.channel === "SMS" ? "Text" : "Email"}</Badge> {contact ? personName(contact) : m.toAddress} — {m.subject || m.body.slice(0, 80)}
+                <Badge variant="outline">{m.channel === "SMS" ? "Text" : "Email"}</Badge> {m.groupKey ? `Group of ${m.toAddress.split(",").length}` : contact ? personName(contact) : m.toAddress} — {m.subject || m.body.slice(0, 80)}
               </span>
               <span className="text-xs text-muted-foreground">
                 {titleCase(m.status)} {fmtDate(m.sentAt ?? m.updatedAt, true)}

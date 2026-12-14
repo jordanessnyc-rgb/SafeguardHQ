@@ -106,7 +106,8 @@ export function ConversationComposer({
 }: {
   action: (prev: ActionState, form: FormData) => Promise<ActionState>;
   initial: Channel;
-  sms: { to: string; lines: { id: string; label: string }[]; defaultLineId?: string } | null;
+  /** `group`: the names of everyone in a group text. The reply then goes to all of them, from the group's own line. */
+  sms: { to: string; lines: { id: string; label: string }[]; defaultLineId?: string; group?: string[] } | null;
   email: { to: string; fromEmail: string; subject: string; inReplyTo: string | null } | null;
   internal: boolean;
   members: Member[];
@@ -142,7 +143,7 @@ export function ConversationComposer({
       </div>
       {context.contactId && <input type="hidden" name="contactId" value={context.contactId} />}
       {context.jobId && <input type="hidden" name="jobId" value={context.jobId} />}
-      {channel === "SMS" && sms && <input type="hidden" name="to" value={sms.to} />}
+      {channel === "SMS" && sms && (sms.group ? <input type="hidden" name="group" value="1" /> : <input type="hidden" name="to" value={sms.to} />)}
       {channel === "EMAIL" && email && (
         <>
           <input type="hidden" name="to" value={email.to} />
@@ -164,7 +165,7 @@ export function ConversationComposer({
           rows={1}
           required
           maxLength={channel === "SMS" ? 1600 : 20000}
-          placeholder={channel === "INTERNAL" ? "Write an internal comment… only your team sees it" : channel === "SMS" ? "Type a text…" : "Type an email…"}
+          placeholder={channel === "INTERNAL" ? "Write an internal comment… only your team sees it" : channel === "SMS" ? (sms?.group ? "Type a text to the whole group…" : "Type a text…") : "Type an email…"}
           aria-label="Message"
           className="max-h-40 min-h-8 flex-1 resize-none bg-transparent px-1 py-1.5 text-sm outline-none field-sizing-content"
           onKeyDown={(e) => {
@@ -175,7 +176,7 @@ export function ConversationComposer({
           }}
         />
         <SubmitButton size="sm" className="h-8 rounded-xl">
-          <Send /> {channel === "INTERNAL" ? "Add" : "Send"}
+          <Send /> {channel === "INTERNAL" ? "Add" : channel === "SMS" && sms?.group ? "Send to all" : "Send"}
         </SubmitButton>
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
@@ -190,7 +191,7 @@ export function ConversationComposer({
           </>
         ) : (
           <span>
-            {channel === "SMS" ? `Texting ${formatPhone(sms?.to ?? "")}` : `Emailing ${email?.to}`} · Ctrl/⌘ + Enter to send. Needs a template or drafts? Use <a href="/outbox" className="underline">Drafts &amp; approvals</a>.
+            {channel === "SMS" ? (sms?.group ? <strong className="font-semibold text-foreground">Texting everyone in this group ({sms.group.length}): {sms.group.join(", ")}</strong> : `Texting ${formatPhone(sms?.to ?? "")}`) : `Emailing ${email?.to}`} · Ctrl/⌘ + Enter to send. Needs a template or drafts? Use <a href="/outbox" className="underline">Drafts &amp; approvals</a>.
           </span>
         )}
       </div>
