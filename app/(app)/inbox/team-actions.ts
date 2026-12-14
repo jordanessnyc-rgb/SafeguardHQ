@@ -12,6 +12,9 @@ import { addInternalNote, assignConversation, teamMembers } from "@/lib/team/inb
 import { markConversationRead, markConversationUnread, setNeedsReply, setStars, toggleStar } from "@/lib/team/conversations";
 import { isChannel } from "@/lib/inbox/channel";
 import { composeMessage } from "@/app/(app)/comms/actions";
+import { draftGroupReply } from "@/lib/comms/group-reply";
+import { approve, sendApproved } from "@/lib/comms/outbound";
+import { quoFromEnv } from "@/lib/integrations/quo";
 
 const actorName = (u: { fullName: string | null; email: string }) => u.fullName?.trim() || u.email.split("@")[0];
 
@@ -104,6 +107,22 @@ export async function sendInConversationAction(lastActivityId: string, prev: Act
     note.set("body", String(form.get("body") ?? ""));
     return addNoteAction(lastActivityId, prev, note);
   }
+  if (form.get("group") === "1") return sendGroupText(lastActivityId, form);
   form.set("intent", "send");
   return composeMessage(prev, form);
+}
+
+/** Replies to a group text (rules in lib/comms/group-reply.ts), then sends it straight away. */
+async function sendGroupText(lastActivityId: string, form: FormData): Promise<ActionState> {
+  const user = await requireStaff();
+  const res = await safeAction(async () => {
+    const draft = await user.db((tx) => draftGroupReply(tx, { activityId: z.uuid().parse(lastActivityId), body: String(form.get("body") ?? "") }));
+    // Same as any reply typed here: approved by the person sending, then sent outside the transaction.
+    await user.db((tx) => approve(tx, draft.id, user.id));
+    const sent = await sendApproved(adminDb(), draft.id, { quo: quoFromEnv(), mail: null });
+    return sent.status === "SENT" ? { ok: true, message: "Sent to the group." } : { error: `Not sent: ${sent.error}. It's in the Outbox to retry.` };
+  });
+  revalidatePath("/inbox");
+  revalidatePath("/outbox");
+  return res;
 }

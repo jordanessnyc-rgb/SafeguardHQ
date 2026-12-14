@@ -8,6 +8,8 @@ import { readFileSync } from "node:fs";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import * as s from "@/db/schema";
 import { signWebhook, verifyWebhook, WebhookVerificationError, type QuoEvent } from "@/lib/integrations/quo";
+import { draftGroupReply } from "@/lib/comms/group-reply";
+import { approve, sendApproved } from "@/lib/comms/outbound";
 import { conversationKey, conversationWhere } from "@/lib/inbox/conversations";
 import { listConversations, loadThread } from "@/lib/team/conversations";
 import { hasTestDb, setupTestDb, type TestDb } from "../helpers/db";
@@ -252,8 +254,44 @@ describe.skipIf(!hasTestDb)("Quo webhook processing", () => {
       expect(conversationKey(a)).toBe(`c:${contactId}`);
     });
 
+    it("a reply goes to everyone in the group in one text and stays in the group's conversation", async () => {
+      const [last] = await t.db.select().from(s.activities).where(eq(s.activities.externalId, "AC-grp-2"));
+      const calls: { from: string; to: string | string[]; content: string }[] = [];
+      const quo = { sendSms: async (o: { from: string; to: string | string[]; content: string }) => (calls.push(o), { id: "AC-grp-reply-1" }) } as never;
+      const draft = await t.db.transaction((tx) => draftGroupReply(tx, { activityId: last.id, body: "  Tuesday at 9 works. See you all there.  " }));
+      // A draft first, like every outbound message: nothing has been sent yet.
+      expect(draft).toMatchObject({ status: "DRAFT", channel: "SMS", groupKey: "CNgroup1", toAddress: "+13475550111, +17185550100" });
+      expect(calls).toEqual([]);
+      await approve(t.db, draft.id, null);
+      expect((await sendApproved(t.db, draft.id, { quo, mail: null })).status).toBe("SENT");
+      // One message, both people, from the line the group is on.
+      expect(calls).toEqual([{ from: LINE_PN, to: ["+13475550111", "+17185550100"], content: "Tuesday at 9 works. See you all there." }]);
+      const [out] = await t.db.select().from(s.activities).where(eq(s.activities.externalId, "AC-grp-reply-1"));
+      expect(out).toMatchObject({ direction: "OUTBOUND", groupKey: "CNgroup1", groupParticipants: ["+13475550111", "+17185550100"], channelLine: "ESS_MAIN" });
+      expect(conversationKey(out)).toBe("g:CNgroup1");
+    });
+
+    it("a group reply is refused for a do-not-contact member, an ordinary text, and the AIRnyc line", async () => {
+      const [last] = await t.db.select().from(s.activities).where(eq(s.activities.externalId, "AC-grp-2"));
+      await t.db.update(s.contacts).set({ doNotContact: true }).where(eq(s.contacts.id, contactId));
+      await expect(t.db.transaction((tx) => draftGroupReply(tx, { activityId: last.id, body: "hello" }))).rejects.toThrow(/Pat Lee in this group is marked do-not-contact/);
+      await t.db.update(s.contacts).set({ doNotContact: false }).where(eq(s.contacts.id, contactId));
+
+      const [solo] = await t.db.select().from(s.activities).where(eq(s.activities.externalId, "AC-solo-1"));
+      await expect(t.db.transaction((tx) => draftGroupReply(tx, { activityId: solo.id, body: "hello" }))).rejects.toThrow(/isn't a group text/);
+
+      await t.db.update(s.activities).set({ sensitive: true }).where(eq(s.activities.id, last.id));
+      await expect(t.db.transaction((tx) => draftGroupReply(tx, { activityId: last.id, body: "hello" }))).rejects.toThrow(/AIRnyc/);
+      await t.db.update(s.activities).set({ sensitive: false }).where(eq(s.activities.id, last.id));
+
+      await expect(t.db.transaction((tx) => draftGroupReply(tx, { activityId: last.id, body: "   " }))).rejects.toThrow(/Write a message/);
+      // Nothing was queued by any of the refusals.
+      expect(await t.db.select().from(s.outboundMessages).where(and(eq(s.outboundMessages.groupKey, "CNgroup1"), eq(s.outboundMessages.status, "DRAFT")))).toEqual([]);
+    });
+
     it("the migration marks group texts saved before this change, and only those", async () => {
       // Put the two group texts back the way they used to be saved, then run the backfill.
+      await t.db.delete(s.activities).where(eq(s.activities.externalId, "AC-grp-reply-1"));
       await t.db.update(s.activities).set({ groupKey: null, groupParticipants: null }).where(eq(s.activities.groupKey, "CNgroup1"));
       await t.pool.query(readFileSync("db/migrations/0054_group_texts_backfill.sql", "utf8"));
       const fixed = await t.db.select({ id: s.activities.externalId, p: s.activities.groupParticipants }).from(s.activities).where(isNotNull(s.activities.groupKey));

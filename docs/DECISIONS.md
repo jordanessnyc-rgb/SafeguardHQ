@@ -1144,3 +1144,24 @@ parallel with its own timeout, and one account failing only hides its own events
 calendar can be edited from the CRM (all staff, as the team chose whole-team visibility). CRM visits are
 still copied only to the main account's chosen calendar. Home "Today" uses your own calendar when it's
 connected. The extra logins must be set on Vercel (web app), not only on Railway (worker).
+
+## 2026-12-14 — Replying to group texts from the CRM
+
+Jordan decided group texts should be answerable from Messages (2026-12-09 left it to him). One reply goes
+to everyone in the group as a single group message.
+
+- **Quo docs (API 2026-03-30 and v1 "Send a text message").** `to` is an array of up to 10 numbers; more
+  than one sends a group message. The docs still don't say how a reply is matched to an existing group
+  conversation, so we don't depend on it: our copy of the reply is saved with the group's own id.
+- **Who it goes to is decided on the server** from the saved conversation (`lib/comms/group-reply.ts`),
+  never from the browser. It is sent from the line the group is on, with no line picker, because a
+  different line would start a different group.
+- **Refused when:** the group is on the AIRnyc line; anyone in it is a contact marked do-not-contact
+  (they are named); the group has more than 10 people; or we can't tell which line it is on. In each
+  case the reply box says why and offers internal comments only.
+- **Still a draft first** (CLAUDE.md rule 6): the reply is an `outbound_messages` row (new `group_key`
+  column, migration 0058) approved by the person pressing Send, exactly like a one-to-one reply. Nothing
+  is sent automatically. A failed send stays in Drafts & approvals, shown as "a group of N".
+- The reply box spells it out: "Texting everyone in this group (3): …" and the button reads "Send to all".
+- Not done: starting a new group text from the CRM, and attachments (Quo's API can't send media yet).
+

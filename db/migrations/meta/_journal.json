@@ -407,6 +407,13 @@
       "when": 1796901982544,
       "tag": "0057_activities_trashed_column",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797282697708,
+      "tag": "0058_outbound_group_key",
+      "breakpoints": true
     }
   ]
 }

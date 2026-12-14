@@ -163,10 +163,13 @@ export class QuoClient {
   }
 
   /** v1 — POST /v1/messages. `from` is a PN… id or E.164; returns the message id (AC…). */
-  async sendSms(opts: { from: string; to: string; content: string; userId?: string }): Promise<{ id: string; conversationId?: string }> {
+  /** `to` may be up to 10 numbers: more than one sends a group message (Quo docs, "Send a text message"). */
+  async sendSms(opts: { from: string; to: string | string[]; content: string; userId?: string }): Promise<{ id: string; conversationId?: string }> {
+    const to = Array.isArray(opts.to) ? opts.to : [opts.to];
+    if (to.length < 1 || to.length > 10) throw new Error("A text can go to between 1 and 10 numbers.");
     const res = await this.request<{ data: { id: string; conversationId?: string } }>("/v1/messages", {
       method: "POST",
-      body: JSON.stringify({ content: opts.content, from: opts.from, to: [opts.to], ...(opts.userId ? { userId: opts.userId } : {}) }),
+      body: JSON.stringify({ content: opts.content, from: opts.from, to, ...(opts.userId ? { userId: opts.userId } : {}) }),
     });
     return res.data;
   }

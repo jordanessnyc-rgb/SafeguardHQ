@@ -871,13 +871,13 @@ async function conversationsPage(user: Awaited<ReturnType<typeof requireStaff>>,
     const scoped = filterConversations(all, view, "all");
     // Names for the people in group texts (those who are CRM contacts), by phone number.
     const groupPhones = [...new Set(all.flatMap((r) => r.group ?? []))];
-    const people: Record<string, { id: string; name: string }> = {};
+    const people: Record<string, { id: string; name: string; doNotContact: boolean }> = {};
     if (groupPhones.length) {
       const known = await tx
-        .select({ id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName, phones: s.contacts.phones })
+        .select({ id: s.contacts.id, firstName: s.contacts.firstName, lastName: s.contacts.lastName, phones: s.contacts.phones, doNotContact: s.contacts.doNotContact })
         .from(s.contacts)
         .where(and(isNull(s.contacts.archivedAt), sql`${s.contacts.phones} && ${sql.param(groupPhones)}::text[]`));
-      for (const c of known) for (const ph of c.phones ?? []) if (groupPhones.includes(ph) && !people[ph]) people[ph] = { id: c.id, name: [c.firstName, c.lastName].filter(Boolean).join(" ") || ph };
+      for (const c of known) for (const ph of c.phones ?? []) if (groupPhones.includes(ph) && !people[ph]) people[ph] = { id: c.id, name: [c.firstName, c.lastName].filter(Boolean).join(" ") || ph, doNotContact: c.doNotContact };
     }
     const protectedConv = thread.some((i) => i.kind === "message" && (i.a.sensitive || i.a.airnycCaseId));
     const allRows = filterConversations(all, view, tab, taggedKeys);

@@ -50,7 +50,7 @@ const initials = (name: string) => name.replace(/[^\p{L}\p{N} ]/gu, "").split(/\
 const AVATAR = ["from-sky-400 to-blue-600", "from-rose-400 to-pink-600", "from-violet-400 to-purple-600", "from-amber-400 to-orange-600", "from-teal-400 to-emerald-600", "from-indigo-400 to-indigo-600"];
 const tint = (name: string) => AVATAR[[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % AVATAR.length];
 
-type People = Record<string, { id: string; name: string }>;
+type People = Record<string, { id: string; name: string; doNotContact?: boolean }>;
 const personLabel = (phone: string, people: People) => people[phone]?.name ?? formatPhone(phone);
 /** "Sam Sample, (347) 555-0111 +2": the people in a group text. */
 function groupName(group: string[], people: People) {
@@ -453,10 +453,33 @@ export function ConversationsView(p: ConversationsViewProps) {
               {protectedConv ? (
                 <p className="border-t p-3 text-sm text-muted-foreground">AIRnyc conversation: reply from the message itself so it stays sealed.</p>
               ) : group ? (
-                <>
-                  <p className="flex items-center gap-2 border-t bg-muted/40 px-4 py-2 text-xs text-muted-foreground"><Users aria-hidden className="size-3.5 shrink-0" /> Reply to a group text from the Quo app for now. Internal comments below stay in the team.</p>
-                  <ConversationComposer action={sendInConversationAction.bind(null, last!.id)} initial="INTERNAL" sms={null} email={null} internal members={members} me={me} context={{ jobId: last?.jobId }} />
-                </>
+                (() => {
+                  // A group reply goes to everyone, from the line the group is on. The server re-checks all of this.
+                  const line = p.lines.find((l) => l.lineKey === last?.channelLine);
+                  const dnc = group.filter((ph) => people[ph]?.doNotContact).map((ph) => personLabel(ph, people));
+                  const why = dnc.length
+                    ? `${dnc.join(", ")} ${dnc.length === 1 ? "is" : "are"} marked do-not-contact, so this group can't be texted.`
+                    : group.length > 10
+                      ? "This group has more than 10 people, which is more than Quo can text at once. Reply in the Quo app."
+                      : !line
+                        ? "Can't tell which of your lines this group is on. Reply in the Quo app."
+                        : null;
+                  return (
+                    <>
+                      {why && <p className="flex items-center gap-2 border-t bg-muted/40 px-4 py-2 text-xs text-muted-foreground"><Users aria-hidden className="size-3.5 shrink-0" /> {why} Internal comments below stay in the team.</p>}
+                      <ConversationComposer
+                        action={sendInConversationAction.bind(null, last!.id)}
+                        initial={why ? "INTERNAL" : "SMS"}
+                        sms={why || !line ? null : { to: "", lines: [line], group: group.map((ph) => personLabel(ph, people)) }}
+                        email={null}
+                        internal
+                        members={members}
+                        me={me}
+                        context={{ jobId: last?.jobId }}
+                      />
+                    </>
+                  );
+                })()
               ) : last?.contactId && p.panel?.contact.doNotContact ? (
                 <p className="border-t p-3 text-sm text-destructive">{name} is marked do-not-contact.</p>
               ) : (
