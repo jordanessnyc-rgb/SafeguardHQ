@@ -141,6 +141,26 @@ const quoVoicemailSchema = z.object({ status: z.string(), recordingUrl: z.string
 const quoSummarySchema = z.object({ status: z.string(), summary: z.array(z.string()).nullable().optional(), nextSteps: z.array(z.string()).nullable().optional() });
 const quoTranscriptSchema = z.object({ status: z.string(), dialogue: z.array(z.object({ content: z.string(), identifier: z.string().nullable().optional(), userId: z.string().nullable().optional() })).nullable().optional() });
 
+const quoContactValue = z.object({ name: z.string().nullable().optional(), value: z.string().nullable().optional() });
+const quoContactSchema = z.object({
+  id: z.string(),
+  source: z.string().nullable().optional(),
+  defaultFields: z
+    .object({
+      firstName: z.string().nullable().optional(),
+      lastName: z.string().nullable().optional(),
+      company: z.string().nullable().optional(),
+      role: z.string().nullable().optional(),
+      emails: z.array(quoContactValue).nullable().optional(),
+      phoneNumbers: z.array(quoContactValue).nullable().optional(),
+    })
+    .default({}),
+  createdAt: z.string().nullable().optional(),
+  updatedAt: z.string().nullable().optional(),
+});
+export type QuoContact = z.infer<typeof quoContactSchema>;
+const quoContactPageSchema = z.object({ data: z.array(quoContactSchema), nextPageToken: z.string().nullable().optional() });
+
 export class QuoClient {
   constructor(
     private apiKey: string,
@@ -172,6 +192,24 @@ export class QuoClient {
       body: JSON.stringify({ content: opts.content, from: opts.from, to, ...(opts.userId ? { userId: opts.userId } : {}) }),
     });
     return res.data;
+  }
+
+  /**
+   * v1 — GET /v1/contacts, every page. Read-only. v1 is used (not the dated API) because it returns
+   * each contact's phone numbers and emails in the list itself; the dated list needs one extra request
+   * per contact. `maxResults` is required and capped at 50 by Quo. Stops at `maxPages` as a safety net.
+   */
+  async listContacts(maxPages = 200): Promise<{ contacts: QuoContact[]; truncated: boolean }> {
+    const contacts: QuoContact[] = [];
+    let pageToken: string | undefined;
+    for (let page = 0; page < maxPages; page++) {
+      const qs = new URLSearchParams({ maxResults: "50", ...(pageToken ? { pageToken } : {}) });
+      const res = quoContactPageSchema.parse(await this.request<unknown>(`/v1/contacts?${qs}`));
+      contacts.push(...res.data);
+      if (!res.nextPageToken || res.data.length === 0) return { contacts, truncated: false };
+      pageToken = res.nextPageToken;
+    }
+    return { contacts, truncated: true };
   }
 
   private callPath(resource: string, callId: string) {

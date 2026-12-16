@@ -1165,3 +1165,25 @@ to everyone in the group as a single group message.
 - The reply box spells it out: "Texting everyone in this group (3): …" and the button reads "Send to all".
 - Not done: starting a new group text from the CRM, and attachments (Quo's API can't send media yet).
 
+## 2026-12-16 — Quo contacts check (read-only)
+
+Jordan asked for his Quo contacts to be cleaned up and organized. This session can't reach Quo, so the
+check lives in the CRM (Tools → Quo contacts check, owner only) and uses the site's existing Quo key.
+
+- **Read-only.** It lists contacts with `GET /v1/contacts` and nothing else; it never creates, edits or
+  deletes a Quo contact, and it stores nothing (the report is rebuilt on each visit).
+- **Why v1 and not the dated API (2026-03-30).** The v1 list returns each contact's phone numbers and
+  emails inline (`defaultFields`). The dated `GET /contacts` returns only names; numbers and emails are
+  separate per-contact requests, which would be hundreds of calls. v1 is marked deprecated, so this
+  will need moving if Quo removes it. `maxResults` is required and capped at 50; paging is `pageToken`.
+- **Known gap in Quo's docs.** They do not say whether contacts created inside the Quo app are returned
+  by the API (only API- and integration-created ones are discussed). The page says so, so a low total
+  isn't mistaken for a clean list.
+- **What it reports** (`lib/quo/contacts-check.ts`, pure and unit-tested): the same number or email on
+  several contacts, the same name twice, no name, no number, incomplete numbers, names that differ
+  from the CRM for the same number, contacts in Quo but not the CRM, and CRM people missing from Quo.
+  "Name differs" is deliberately loose (names agree if they share a word) to keep the list short.
+- **Owner only** because the Quo list can include AIRnyc members' names and numbers, and this page is
+  outside the logged AIRnyc access path. Fixes are made by hand in Quo; a one-click fix was left out
+  on purpose (v1 update replaces the whole contact, so a mistake would wipe numbers).
+
