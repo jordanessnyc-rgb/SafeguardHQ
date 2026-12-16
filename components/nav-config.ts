@@ -1,29 +1,4 @@
-import {
-  Activity,
-  BarChart3,
-  Building2,
-  CalendarClock,
-  CalendarDays,
-  CheckSquare,
-  ClipboardList,
-  Gavel,
-  HeartPulse,
-  Home,
-  Inbox,
-  Landmark,
-  LayoutGrid,
-  Megaphone,
-  MessagesSquare,
-  Receipt,
-  Route,
-  Siren,
-  Sparkles,
-  SquareKanban,
-  Tags,
-  Users,
-  Workflow,
-  type LucideIcon,
-} from "lucide-react";
+import { Activity, BarChart3, Building2, CalendarClock, CalendarDays, CheckSquare, ClipboardList, ContactRound, Gavel, HeartPulse, Home, Inbox, Landmark, LayoutGrid, Megaphone, MessagesSquare, Receipt, Route, Siren, Sparkles, SquareKanban, Tags, type LucideIcon, Users, Workflow } from "lucide-react";
 
 import { HIDDEN_PATHS } from "@/lib/features";
 
@@ -61,6 +36,7 @@ export const NAV_GROUPS: { label: string; ownerOnly?: boolean; secondary?: boole
     { href: "/search", label: "Ask the CRM", icon: Sparkles, aiOnly: true },
     { href: "/invoices", label: "Invoices", icon: Receipt, ownerOnly: true },
     { href: "/reports", label: "Business analytics", icon: BarChart3, ownerOnly: true },
+    { href: "/quo-contacts", label: "Quo contacts check", icon: ContactRound, ownerOnly: true },
     { href: "/admin", label: "System health", icon: Activity, ownerOnly: true },
   ] },
 ];
