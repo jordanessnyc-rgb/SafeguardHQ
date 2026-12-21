@@ -51,6 +51,7 @@ import { runMailListener } from "./mail";
 import { graphFromEnv } from "@/lib/integrations/microsoft-graph";
 import { recordSync, syncTracker } from "@/lib/airnyc/graph-sync";
 import { runAutomations } from "@/lib/automation/engine";
+import { syncTypeTags } from "@/lib/contacts/type-tags";
 
 /** Runs fn every `ms`, never overlapping itself. */
 function every(ms: number, name: string, fn: () => Promise<unknown>) {
@@ -155,6 +156,11 @@ async function main() {
 
   const timers: NodeJS.Timeout[] = [];
   timers.push(every(60_000, "heartbeat", async () => {}));
+  // People's type tags (Client, Lead, Past client, …) follow their type on the People page.
+  timers.push(every(60 * 60_000, "type-tags", async () => {
+    const r = await syncTypeTags(adminDb());
+    if (r.added || r.removed) console.log(`[type-tags] +${r.added} −${r.removed}`);
+  }));
   const abort = new AbortController();
 
   // TITAN_USER first (it also sends), then each team member's own mailbox (TITAN_USER_2, _3, …).
