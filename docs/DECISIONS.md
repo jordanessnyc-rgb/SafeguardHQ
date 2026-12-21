@@ -1187,3 +1187,11 @@ check lives in the CRM (Tools → Quo contacts check, owner only) and uses the s
   outside the logged AIRnyc access path. Fixes are made by hand in Quo; a one-click fix was left out
   on purpose (v1 update replaces the whole contact, so a mistake would wipe numbers).
 
+
+## 2026-12-21 — Type tags follow each person's type
+
+Team request: tag people by their type on the People page. The worker (`syncTypeTags`, hourly) keeps the
+tags "Client", "Lead", "Past client", "Partner" and "Vendor / sub" in line with each contact's type (set by
+hand, else worked out from jobs/company — `lib/contacts/kind.ts`). A type tag that no longer fits is removed,
+so these five tag names are managed by the CRM; putting one on by hand is undone at the next sync. "Other"
+gets no tag. Archived contacts lose their type tag.
