@@ -1,9 +1,9 @@
 /**
  * Angi leads by email. Angi (Angie's List / HomeAdvisor) sends a "Job Request from an Angi customer"
  * email for each opportunity. The IMAP ingest hands those here, and they become a Lead-stage job
- * (source ANGI) with the customer as a contact when the email names them, the "New lead" and "Angi"
- * tags, and a task to answer on Angi before the request expires. Nothing is sent to the customer
- * (CLAUDE.md rule 6): accepting the lead, and any fee, stays a person's call in Angi.
+ * (source ANGI) with the customer as a contact when the email names them, and the "New lead" and
+ * "Angi" tags. No to-do is added (Jordan, 2026-12-24: they flooded Team to-dos). Nothing is sent to
+ * the customer (CLAUDE.md rule 6): accepting the lead, and any fee, stays a person's call in Angi.
  *
  * Angi's email layout isn't documented and changes, so parsing is deliberately forgiving: labelled
  * lines ("Name:", "Phone:", "Location:", …) are read when present, and the request still becomes a
@@ -112,7 +112,7 @@ const marker = (id: string) => `Angi opportunity #${id}`;
 export type AngiOutcome = { jobId: string; contactId: string | null; created: boolean };
 
 /**
- * Turns an ingested Angi email (activity already stored) into a lead: job + person + tags + task,
+ * Turns an ingested Angi email (activity already stored) into a lead: job + person + tags,
  * and links the email to them. A second email about the same opportunity (Angi's "expires soon"
  * reminder, or the customer details after accepting) updates the same job instead of adding one.
  */
@@ -121,7 +121,6 @@ export async function applyAngiLead(
   input: { activityId: string; subject: string; text: string; html?: string; now?: Date },
 ): Promise<AngiOutcome> {
   const tx = conn as Tx;
-  const now = input.now ?? new Date();
   const lead = parseAngiLead(input.subject, input.text, input.html ?? "");
 
   const [existing] = lead.opportunityId
@@ -168,14 +167,6 @@ export async function applyAngiLead(
       .insert(s.jobs)
       .values({ serviceCode: svc.code, pipelineKey: pipeline?.key ?? "INSPECTION", stage: "LEAD", source: "ANGI", clientContactId: contact?.id ?? null, title, notes: notes.join("\n") })
       .returning({ id: s.jobs.id });
-    await tx.insert(s.tasks).values({
-      title: `Angi job request — respond on Angi before it expires${lead.name ? ` (${lead.name})` : ""}`.slice(0, 300),
-      description: [lead.url && `Open the request: ${lead.url}`, "Accepting an Angi lead can cost a fee — check before accepting."].filter(Boolean).join("\n"),
-      source: "SYSTEM_RULE",
-      contactId: contact?.id ?? null,
-      jobId,
-      dueAt: new Date(now.getTime() + 3600_000),
-    });
   } else if (contact && !existing?.contactId) {
     await tx.update(s.jobs).set({ clientContactId: contact.id }).where(eq(s.jobs.id, jobId));
   }

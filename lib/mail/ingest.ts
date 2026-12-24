@@ -234,7 +234,7 @@ export async function ingestEmail(
   };
   if (opts.historical) return result;
   if (emsl) result.emsl = await applyEmslResults(conn, { text: haystack, attachments: stored, activityId: activity.id });
-  // Angi job requests become a tagged Lead job + task (lib/mail/angi.ts).
+  // Angi job requests become a tagged Lead job (lib/mail/angi.ts).
   if (!outbound && !sensitive && isAngiLead(from, subject)) {
     result.angi = await applyAngiLead(conn, { activityId: activity.id, subject, text, html: typeof m.html === "string" ? m.html : "", now: opts.now });
     result.jobId = result.angi.jobId;

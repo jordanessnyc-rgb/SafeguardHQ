@@ -1,5 +1,5 @@
 /**
- * Angi job-request emails → Lead job (source ANGI) + person + "New lead"/"Angi" tags + task.
+ * Angi job-request emails → Lead job (source ANGI) + person + "New lead"/"Angi" tags (no to-do).
  * A reminder about the same opportunity must not add a second job; nothing is sent to the customer.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -68,7 +68,7 @@ describe.skipIf(!hasTestDb)("Angi emails in the inbox", () => {
   });
   afterAll(async () => t?.close());
 
-  it("a bare job request becomes a tagged Lead job with a task, and its reminder doesn't duplicate it", async () => {
+  it("a bare job request becomes a tagged Lead job with no to-do, and its reminder doesn't duplicate it", async () => {
     const first = await ingest(await raw({ subject: "Job Request from an Angi customer; expires soon!", text: `Service: Mold Testing\nLocation: Queens, NY 11377\n${URL1}` }));
     expect(first.angi?.created).toBe(true);
     const [job] = await t.db.select().from(s.jobs).where(eq(s.jobs.id, first.angi!.jobId));
@@ -76,9 +76,8 @@ describe.skipIf(!hasTestDb)("Angi emails in the inbox", () => {
     expect(job.title).toBe("Angi: Mold Testing — Queens, NY 11377");
     expect(job.notes).toContain(URL1);
     expect(await tagNames("job", job.id)).toEqual(["Angi", "New lead"]);
-    const tasks = await t.db.select().from(s.tasks).where(eq(s.tasks.jobId, job.id));
-    expect(tasks).toHaveLength(1);
-    expect(tasks[0].title).toMatch(/respond on Angi before it expires/);
+    // No to-do: Angi requests arrive many times a day and buried the team's own list.
+    expect(await t.db.select().from(s.tasks).where(eq(s.tasks.jobId, job.id))).toHaveLength(0);
     const [a] = await t.db.select().from(s.activities).where(eq(s.activities.id, first.activityId!));
     expect(a).toMatchObject({ jobId: job.id, triageStatus: "AUTO", triageCategory: "NEW_LEAD" });
 
@@ -90,7 +89,7 @@ describe.skipIf(!hasTestDb)("Angi emails in the inbox", () => {
     const [person] = await t.db.select().from(s.contacts).where(eq(s.contacts.id, after.clientContactId!));
     expect(person).toMatchObject({ firstName: "Sam", lastName: "Lee", phones: ["+17185550142"], source: "ANGI" });
     expect(await tagNames("contact", person.id)).toEqual(["Angi", "New lead"]);
-    expect(await t.db.select().from(s.tasks).where(eq(s.tasks.jobId, job.id))).toHaveLength(1);
+    expect(await t.db.select().from(s.tasks).where(eq(s.tasks.jobId, job.id))).toHaveLength(0);
     // Nothing goes out to the customer.
     expect(await t.db.select().from(s.outboundMessages)).toHaveLength(0);
   });
