@@ -1195,3 +1195,14 @@ tags "Client", "Lead", "Past client", "Partner" and "Vendor / sub" in line with 
 hand, else worked out from jobs/company — `lib/contacts/kind.ts`). A type tag that no longer fits is removed,
 so these five tag names are managed by the CRM; putting one on by hand is undone at the next sync. "Other"
 gets no tag. Archived contacts lose their type tag.
+
+## 2026-12-24 — Angi job requests no longer add a to-do
+
+Jordan: Team to-dos was "constantly" filled with Angi job-request items and he doesn't want them.
+Each Angi email added a "respond on Angi before it expires" task due in an hour (2026-12-07 entry),
+and Angi sends many a day. `applyAngiLead` no longer adds the task; the Lead job, the person and the
+"New lead" / "Angi" tags are unchanged, so requests are still found under Jobs and Tags → Angi.
+Migration 0059 archives the Angi to-dos that were still open (archived, not deleted; done ones and
+the jobs are untouched). Trade-off accepted: nothing in the CRM now nags about an Angi request
+before it expires — Angi's own emails and app do that.
+
